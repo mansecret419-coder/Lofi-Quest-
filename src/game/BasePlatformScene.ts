@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { COSMETIC_CATALOG } from '../data/cosmetics';
+import { getLevelById } from '../data/levels';
 import { HudSnapshot, RunResult } from '../types/game';
 import { soundFx } from '../utils/audio';
 import {
@@ -512,9 +513,10 @@ export abstract class BasePlatformScene extends Phaser.Scene {
       1,
       Math.round((this.time.now - this.startTimeMs - this.pausedAccumMs) / 1000)
     );
-    const bonusCoins = won ? (this.launchData.mode === 'story' ? 80 : 100) : 0;
+    const levelCfg = getLevelById(this.launchData.levelId);
+    const bonusCoins = won ? levelCfg.rewardCoins : 0;
     const xpEarned = won
-      ? (this.launchData.mode === 'story' ? 85 : 105) + this.coinsCollected * 0.2
+      ? levelCfg.rewardXp + Math.round(this.coinsCollected * 0.2)
       : Math.max(15, Math.round(this.coinsCollected * 0.15));
 
     const result: RunResult = {

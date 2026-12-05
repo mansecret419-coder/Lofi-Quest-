@@ -4,6 +4,7 @@ export type IslandId = 'frostpeak' | 'moonruins' | 'glaciercitadel';
 
 export interface LevelConfig {
   id: string;
+  code: string;
   islandId: IslandId;
   islandName: string;
   orderInIsland: number;

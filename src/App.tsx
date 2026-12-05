@@ -20,6 +20,7 @@ import { LoadingScreen } from './components/screens/LoadingScreen';
 import { LobbyScreen } from './components/screens/LobbyScreen';
 import { LoginScreen } from './components/screens/LoginScreen';
 import { ModeSelectScreen } from './components/screens/ModeSelectScreen';
+import { WorldMapScreen } from './components/screens/WorldMapScreen';
 import { getLevelById, RESCUE_PRIMARY_LEVEL, STORY_PRIMARY_LEVEL } from './data/levels';
 import {
   applyRunResult,
@@ -54,6 +55,8 @@ function LofiQuestShell() {
   const kit = useDAppKit();
 
   const [screen, setScreen] = useState<ScreenId>('loading');
+  const [previousScreen, setPreviousScreen] = useState<'lobby' | 'modeSelect'>('modeSelect');
+  const [launchOrigin, setLaunchOrigin] = useState<'modeSelect' | 'worldMap'>('worldMap');
   const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
   const [activeLevel, setActiveLevel] = useState<LevelConfig>(STORY_PRIMARY_LEVEL);
   const [runAttemptKey, setRunAttemptKey] = useState(1);
@@ -125,16 +128,23 @@ function LofiQuestShell() {
     });
   };
 
+  const handleOpenWorldMap = (from: 'lobby' | 'modeSelect') => {
+    setPreviousScreen(from);
+    setScreen('worldMap');
+  };
+
   const handleStartMode = (mode: GameMode) => {
     const target = mode === 'story' ? STORY_PRIMARY_LEVEL : RESCUE_PRIMARY_LEVEL;
+    setLaunchOrigin('modeSelect');
     setActiveLevel(target);
     setLastResult(null);
     setRunAttemptKey((k) => k + 1);
     setScreen('gameplay');
   };
 
-  const handlePlayLevel = (level: LevelConfig) => {
+  const handlePlayLevel = (level: LevelConfig, origin: 'modeSelect' | 'worldMap' = 'worldMap') => {
     setActiveModal(null);
+    setLaunchOrigin(origin);
     setActiveLevel(level);
     setLastResult(null);
     setRunAttemptKey((k) => k + 1);
@@ -215,6 +225,7 @@ function LofiQuestShell() {
           liveSuiBalance={liveSuiBalance}
           onRename={handleRename}
           onStartAdventure={() => setScreen('modeSelect')}
+          onOpenWorldMap={() => handleOpenWorldMap('lobby')}
           onOpenMarketplace={() => setActiveModal('marketplace')}
           onOpenInventory={() => setActiveModal('inventory')}
           onOpenLeaderboard={() => setActiveModal('leaderboard')}
@@ -232,6 +243,22 @@ function LofiQuestShell() {
           onRename={handleRename}
           onSelectMode={handleStartMode}
           onBackToLobby={() => setScreen('lobby')}
+          onOpenIslandSelect={() => handleOpenWorldMap('modeSelect')}
+          onOpenLeaderboard={() => setActiveModal('leaderboard')}
+          onOpenRewards={() => setActiveModal('rewards')}
+          onOpenMarketplace={() => setActiveModal('marketplace')}
+          onOpenSettings={() => setActiveModal('settings')}
+          onOpenAccountUpgrade={() => setActiveModal('accountLink')}
+        />
+      )}
+
+      {screen === 'worldMap' && (
+        <WorldMapScreen
+          profile={profile}
+          liveSuiBalance={liveSuiBalance}
+          onRename={handleRename}
+          onPlayLevel={(lvl) => handlePlayLevel(lvl, 'worldMap')}
+          onBack={() => setScreen(previousScreen)}
           onOpenIslandSelect={() => setActiveModal('islandSelect')}
           onOpenLeaderboard={() => setActiveModal('leaderboard')}
           onOpenRewards={() => setActiveModal('rewards')}
@@ -254,7 +281,7 @@ function LofiQuestShell() {
           }}
           onExitToModes={() => {
             setLastResult(null);
-            setScreen('modeSelect');
+            setScreen(launchOrigin);
           }}
           onOpenSettings={() => setActiveModal('settings')}
         />
@@ -269,10 +296,15 @@ function LofiQuestShell() {
             setLastResult(null);
             setRunAttemptKey((k) => k + 1);
           }}
+          onNextLevel={(nextLvl) => handlePlayLevel(nextLvl, launchOrigin)}
           onSwitchMode={() => {
             const nextLevel =
               lastResult.mode === 'story' ? RESCUE_PRIMARY_LEVEL : getLevelById('frostpeak-1');
-            handlePlayLevel(nextLevel);
+            handlePlayLevel(nextLevel, launchOrigin);
+          }}
+          onOpenWorldMap={() => {
+            setLastResult(null);
+            setScreen('worldMap');
           }}
           onReturnLobby={() => {
             setLastResult(null);
@@ -285,7 +317,7 @@ function LofiQuestShell() {
       {activeModal === 'islandSelect' && (
         <IslandSelectModal
           profile={profile}
-          onPlayLevel={handlePlayLevel}
+          onPlayLevel={(lvl) => handlePlayLevel(lvl, screen === 'worldMap' ? 'worldMap' : 'modeSelect')}
           onClose={() => setActiveModal(null)}
         />
       )}

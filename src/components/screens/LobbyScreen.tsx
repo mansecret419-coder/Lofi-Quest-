@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Gift,
   Home,
+  Map,
   Palette,
   Play,
   Settings,
@@ -26,6 +27,7 @@ interface LobbyScreenProps {
   liveSuiBalance: string | null;
   onRename: (name: string) => void;
   onStartAdventure: () => void;
+  onOpenWorldMap: () => void;
   onOpenMarketplace: () => void;
   onOpenInventory: () => void;
   onOpenLeaderboard: () => void;
@@ -40,6 +42,7 @@ export function LobbyScreen({
   liveSuiBalance,
   onRename,
   onStartAdventure,
+  onOpenWorldMap,
   onOpenMarketplace,
   onOpenInventory,
   onOpenLeaderboard,
@@ -89,6 +92,18 @@ export function LobbyScreen({
           >
             <Home className="w-3.5 h-3.5 md:w-4 md:h-4 stroke-[2.5] shrink-0" />
             HOME
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.click();
+              onOpenWorldMap();
+            }}
+            className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2.5 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-sky-400/50 shadow-md transition-colors"
+          >
+            <Map className="w-3.5 h-3.5 md:w-4 md:h-4 text-cyan-300 shrink-0" />
+            WORLD MAP
           </button>
 
           <button
@@ -177,6 +192,18 @@ export function LobbyScreen({
 
         {/* Mobile Portrait Compact Quick-Nav + Rewards Grid (< sm) */}
         <div className="grid grid-cols-2 gap-2 w-full max-w-sm sm:hidden">
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.click();
+              onOpenWorldMap();
+            }}
+            className="col-span-2 flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-sky-500/30 to-cyan-500/25 text-white font-extrabold text-xs border-2 border-cyan-300/70"
+          >
+            <Map className="w-4 h-4 text-cyan-300 shrink-0" />
+            <span>WORLD MAP (3 ISLANDS)</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {

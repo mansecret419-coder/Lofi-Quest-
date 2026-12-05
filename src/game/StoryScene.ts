@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { getLevelById } from '../data/levels';
 import { soundFx } from '../utils/audio';
 import { BasePlatformScene } from './BasePlatformScene';
 
@@ -22,20 +23,26 @@ export class StoryScene extends BasePlatformScene {
   }
 
   public create() {
+    const levelCfg = getLevelById(this.launchData.levelId);
     this.worldWidth = 2800;
     this.worldHeight = 720;
     this.objectiveTotal = 1;
     this.objectiveCount = 0;
-    this.objectiveLabel = 'Find the Ancient Crystal';
+    this.objectiveLabel = levelCfg.objectiveTitle || 'Find the Ancient Crystal';
     this.lastCheckpoint = { x: 110, y: 495 };
     this.gateUnlocked = false;
     this.gateColliders = [];
 
     this.setupCommonWorld('bg-story', 'tile-snow-day');
-    this.flashHint('Push the crate onto the blue Rune Pad (or press E / HELP near it) to open the Ice Gate!');
+    this.flashHint(
+      `${levelCfg.code}: ${levelCfg.title} — Push the crate onto the blue Rune Pad (or press E / HELP near it)!`
+    );
   }
 
   protected buildLevel(tileKey: string) {
+    const levelCfg = getLevelById(this.launchData.levelId);
+    const speedBonus = Math.min(45, Math.max(0, levelCfg.recommendedPower - 1) * 4);
+
     // 1. Starting cliff & upper ledge (120px rise, comfortably within ~154px jump)
     this.addGroundRun(tileKey, 0, 610, 8); // 0..512
     this.addGroundRun(tileKey, 256, 490, 3); // mid step
@@ -46,7 +53,7 @@ export class StoryScene extends BasePlatformScene {
     this.addGroundRun(tileKey, 640, 610, 9); // 640..1216
     this.addGroundRun(tileKey, 820, 490, 3); // high bonus platform
     this.shardsGroup.create(915, 440, 'sui-shard');
-    this.spawnSlime(920, 570, 720, 1140, 85);
+    this.spawnSlime(920, 570, 720, 1140, 85 + speedBonus);
     this.spawnSpikes(690, 610, 1);
 
     // 3. Puzzle Courtyard: Crate + Rune Switch + Ice Gate Barrier
@@ -95,7 +102,7 @@ export class StoryScene extends BasePlatformScene {
     // 4. Castle Courtyard & Ancient Crystal Shrine
     this.addGroundRun(tileKey, 2140, 560, 10); // 2140..2780
     this.addGroundRun(tileKey, 2240, 445, 3);
-    this.spawnSlime(2360, 515, 2220, 2540, 98);
+    this.spawnSlime(2360, 515, 2220, 2540, 98 + speedBonus);
     this.spawnCoinArc(2275, 395, 3, 44);
 
     // Castle Portal Arch (116x168 bottom flush at y=560) + Radiant Ancient Crystal

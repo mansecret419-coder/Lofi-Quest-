@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { COSMETIC_CATALOG } from '../../data/cosmetics';
 import { ISLANDS } from '../../data/levels';
+import { getNextLevelAfter, isLevelUnlocked } from '../../services/storage/gameSave';
 import { PlayerProfile, RunResult } from '../../types/game';
 import { LevelConfig } from '../../types/levels';
 import { GoldCoinIcon, HeartIcon, LofiCharacter } from '../common/LofiArtwork';
@@ -28,7 +29,9 @@ interface ResultsModalProps {
   result: RunResult;
   profile: PlayerProfile;
   onRetry: () => void;
+  onNextLevel?: (level: LevelConfig) => void;
   onSwitchMode: () => void;
+  onOpenWorldMap?: () => void;
   onReturnLobby: () => void;
 }
 
@@ -36,7 +39,9 @@ export function ResultsModal({
   result,
   profile,
   onRetry,
+  onNextLevel,
   onSwitchMode,
+  onOpenWorldMap,
   onReturnLobby,
 }: ResultsModalProps) {
   const [submitting, setSubmitting] = useState(false);
@@ -154,13 +159,35 @@ export function ResultsModal({
         )}
 
         <div className="flex flex-col gap-2">
+          {result.won && (() => {
+            const nextLvl = getNextLevelAfter(result.levelId);
+            if (!nextLvl || !onNextLevel) return null;
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.click();
+                  onNextLevel(nextLvl);
+                }}
+                className="gold-cta py-2.5 rounded-xl font-display font-bold text-base text-slate-950 flex items-center justify-center gap-2"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                Next Stage ({nextLvl.code}: {nextLvl.title})
+              </button>
+            );
+          })()}
+
           <button
             type="button"
             onClick={() => {
               soundFx.click();
               onRetry();
             }}
-            className="gold-cta py-2.5 rounded-xl font-display font-bold text-base text-slate-950 flex items-center justify-center gap-2"
+            className={`${
+              result.won && getNextLevelAfter(result.levelId)
+                ? 'py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-300/50 text-xs font-extrabold text-white'
+                : 'gold-cta py-2.5 rounded-xl font-display font-bold text-base text-slate-950'
+            } flex items-center justify-center gap-2`}
           >
             <RotateCcw className="w-4 h-4" />
             {result.won ? 'Play Again' : 'Retry Level'}
@@ -171,11 +198,19 @@ export function ResultsModal({
               type="button"
               onClick={() => {
                 soundFx.click();
-                onSwitchMode();
+                if (onOpenWorldMap) {
+                  onOpenWorldMap();
+                } else {
+                  onSwitchMode();
+                }
               }}
               className="py-2 rounded-xl bg-sky-600/35 hover:bg-sky-600/50 border border-sky-300/50 text-xs font-extrabold text-white"
             >
-              {result.mode === 'story' ? 'Try Rescue Mode' : 'Try Story Mode'}
+              {onOpenWorldMap
+                ? 'World Map'
+                : result.mode === 'story'
+                ? 'Try Rescue Mode'
+                : 'Try Story Mode'}
             </button>
             <button
               type="button"
@@ -195,7 +230,7 @@ export function ResultsModal({
 }
 
 /* ------------------------------------------------------------------ */
-/* 2. ISLAND SELECT MODAL (3 Islands x 4 Levels Roadmap)              */
+/* 2. ISLAND SELECT MODAL (3 Islands x 5 Levels Roadmap)              */
 /* ------------------------------------------------------------------ */
 interface IslandSelectModalProps {
   profile: PlayerProfile;
@@ -211,7 +246,7 @@ export function IslandSelectModal({ profile, onPlayLevel, onClose }: IslandSelec
           <div>
             <h2 className="font-display font-bold text-2xl text-white">ISLAND ROADMAP</h2>
             <p className="text-xs text-sky-200/80 font-semibold">
-              3 Islands &times; 4 Levels &mdash; Frostpeak Valley &amp; Moonlit Ruins Chapter 1 are live today
+              3 Islands &times; 5 Levels &mdash; Complete all 5 stages on an island to unlock the next island
             </p>
           </div>
           <button
@@ -238,31 +273,31 @@ export function IslandSelectModal({ profile, onPlayLevel, onClose }: IslandSelec
               <div className="flex flex-col gap-2">
                 {island.levels.map((lvl) => {
                   const completed = profile.completedLevelIds.includes(lvl.id);
-                  const playable = lvl.playableInVerticalSlice;
+                  const unlocked = isLevelUnlocked(profile, lvl.id);
                   return (
                     <div
                       key={lvl.id}
                       className={`rounded-xl p-2.5 border flex items-center justify-between gap-2 ${
-                        playable
+                        unlocked
                           ? 'bg-[#0e264a] border-cyan-400/60'
                           : 'bg-slate-900/70 border-slate-700/80 opacity-75'
                       }`}
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-sky-500/25 text-sky-200 uppercase">
-                            {lvl.mode}
+                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-sky-500/25 text-sky-200 font-mono-num">
+                            {lvl.code}
                           </span>
                           <span className="text-xs font-extrabold text-white truncate">
-                            {lvl.orderInIsland}. {lvl.title}
+                            {lvl.title}
                           </span>
                         </div>
                         <div className="text-[10px] text-sky-200/70 mt-0.5 truncate">
-                          {playable ? lvl.objectiveTitle : 'Upcoming Expansion Stage'}
+                          {unlocked ? lvl.objectiveTitle : 'Complete previous stage to unlock'}
                         </div>
                       </div>
 
-                      {playable ? (
+                      {unlocked ? (
                         <button
                           type="button"
                           onClick={() => {

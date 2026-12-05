@@ -1,7 +1,11 @@
 import { COSMETIC_CATALOG } from '../../data/cosmetics';
+import { ALL_LEVELS, STORY_PRIMARY_LEVEL } from '../../data/levels';
 import { AuthProviderType, InventoryItem, PlayerProfile, PlayerSettings, RunResult } from '../../types/game';
+import { LevelConfig } from '../../types/levels';
 
 const STORAGE_KEY = 'lofi_quest_save_v1';
+
+export const ORDERED_LEVEL_IDS: string[] = ALL_LEVELS.map((lvl) => lvl.id);
 
 export const DEFAULT_SETTINGS: PlayerSettings = {
   soundEnabled: true,
@@ -10,6 +14,51 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   reducedMotion: false,
   showTouchControls: 'auto',
 };
+
+/**
+ * Sequential progression rule across all 3 islands (1-1..1-5 -> 2-1..2-5 -> 3-1..3-5).
+ * Completing all 5 levels on Frostpeak Island unlocks Frozen Tundra (2-1).
+ * Completing all 5 levels on Frozen Tundra unlocks Frostfall (3-1).
+ */
+export function computeUnlockedLevelIds(completedLevelIds: string[]): string[] {
+  const completed = new Set(completedLevelIds);
+  const unlocked: string[] = [ORDERED_LEVEL_IDS[0]];
+  for (let i = 0; i < ORDERED_LEVEL_IDS.length - 1; i++) {
+    if (completed.has(ORDERED_LEVEL_IDS[i])) {
+      unlocked.push(ORDERED_LEVEL_IDS[i + 1]);
+    } else {
+      break;
+    }
+  }
+  return unlocked;
+}
+
+export function isLevelUnlocked(profile: PlayerProfile, levelId: string): boolean {
+  return computeUnlockedLevelIds(profile.completedLevelIds).includes(levelId);
+}
+
+export function getNextPlayableLevel(profile: PlayerProfile): LevelConfig {
+  const unlockedIds = computeUnlockedLevelIds(profile.completedLevelIds);
+  const completed = new Set(profile.completedLevelIds);
+
+  // Return the furthest unlocked level that has not yet been completed (Lofi's frontier stage)
+  for (let i = unlockedIds.length - 1; i >= 0; i--) {
+    const id = unlockedIds[i];
+    if (!completed.has(id)) {
+      return ALL_LEVELS.find((l) => l.id === id) || STORY_PRIMARY_LEVEL;
+    }
+  }
+
+  // All 15 stages completed: highlight final summit stage (3-5)
+  const lastId = unlockedIds[unlockedIds.length - 1] || ORDERED_LEVEL_IDS[0];
+  return ALL_LEVELS.find((l) => l.id === lastId) || STORY_PRIMARY_LEVEL;
+}
+
+export function getNextLevelAfter(levelId: string): LevelConfig | null {
+  const idx = ORDERED_LEVEL_IDS.indexOf(levelId);
+  if (idx < 0 || idx >= ALL_LEVELS.length - 1) return null;
+  return ALL_LEVELS[idx + 1];
+}
 
 export function createDefaultProfile(): PlayerProfile {
   return {
@@ -24,7 +73,7 @@ export function createDefaultProfile(): PlayerProfile {
     zkLoginAddress: null,
     equippedCosmeticId: 'classic-explorer',
     unlockedCosmeticIds: ['classic-explorer'],
-    unlockedLevelIds: ['frostpeak-1', 'moonruins-1'],
+    unlockedLevelIds: ['frostpeak-1'],
     completedLevelIds: [],
     inventory: [
       {
@@ -49,6 +98,7 @@ export function loadProfile(): PlayerProfile {
     if (!raw) return createDefaultProfile();
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
     const defaults = createDefaultProfile();
+    const completedLevelIds = Array.isArray(parsed.completedLevelIds) ? parsed.completedLevelIds : [];
     return {
       ...defaults,
       ...parsed,
@@ -60,11 +110,8 @@ export function loadProfile(): PlayerProfile {
         Array.isArray(parsed.unlockedCosmeticIds) && parsed.unlockedCosmeticIds.length > 0
           ? parsed.unlockedCosmeticIds
           : defaults.unlockedCosmeticIds,
-      unlockedLevelIds:
-        Array.isArray(parsed.unlockedLevelIds) && parsed.unlockedLevelIds.length > 0
-          ? Array.from(new Set([...defaults.unlockedLevelIds, ...parsed.unlockedLevelIds]))
-          : defaults.unlockedLevelIds,
-      completedLevelIds: Array.isArray(parsed.completedLevelIds) ? parsed.completedLevelIds : [],
+      completedLevelIds,
+      unlockedLevelIds: computeUnlockedLevelIds(completedLevelIds),
       inventory: Array.isArray(parsed.inventory) && parsed.inventory.length > 0 ? parsed.inventory : defaults.inventory,
     };
   } catch {
@@ -111,13 +158,14 @@ export function applyRunResult(profile: PlayerProfile, result: RunResult): Playe
   if (result.won) {
     const completedSet = new Set([...updated.completedLevelIds, result.levelId]);
     updated.completedLevelIds = Array.from(completedSet);
+    updated.unlockedLevelIds = computeUnlockedLevelIds(updated.completedLevelIds);
 
     const rewardItemId = result.mode === 'story' ? 'ancient-frost-crystal' : 'village-warden-seal';
     const rewardItemName = result.mode === 'story' ? 'Ancient Frost Crystal' : 'Village Warden Seal';
     const rewardDesc =
       result.mode === 'story'
-        ? 'Recovered from the Frostpeak Valley shrine portal.'
-        : 'Awarded by grateful villagers in Moonlit Ruins.';
+        ? 'Recovered from an ancient island crystal shrine.'
+        : 'Awarded by grateful island villagers after rescue.';
 
     const existing = updated.inventory.find((item) => item.id === rewardItemId);
     let nextInventory: InventoryItem[];
