@@ -43,7 +43,7 @@ export class RescueScene extends BasePlatformScene {
     this.exitUnlocked = false;
 
     this.setupCommonWorld('bg-rescue', 'tile-snow-night');
-    this.flashHint('Cross the moonlit ruins and press E / USE near each cage to rescue 3 Villagers!');
+    this.flashHint('Cross the moonlit ruins and press E / HELP near each cage to rescue 3 Villagers!');
   }
 
   protected buildLevel(tileKey: string) {
@@ -84,7 +84,7 @@ export class RescueScene extends BasePlatformScene {
     this.spawnSpikes(2130, 590, 1);
     this.spawnSlime(2320, 550, 2210, 2560, 102);
     this.spawnCoinArc(2260, 495, 4, 46);
-    this.createCage(3, 2490, 553, 'Elder Bram', 'Unlock the cage with E or USE!');
+    this.createCage(3, 2490, 553, 'Elder Bram', 'Unlock the cage with E or HELP!');
 
     // 6. Moonlit Escape Portal (activates once 3/3 rescued; bottom flush at y=590)
     this.exitPortal = this.physics.add.sprite(2805, 506, 'portal-arch');
@@ -177,9 +177,16 @@ export class RescueScene extends BasePlatformScene {
           this.flashHint(`Villager Rescued! (${this.objectiveCount}/${this.objectiveTotal}) +35 Coins`);
         }
         this.pushHud(true);
-        break;
+        return;
       }
     }
+
+    soundFx.click();
+    this.flashHint(
+      this.objectiveCount >= this.objectiveTotal
+        ? 'All 3 Villagers Rescued! Head right into the Moonlit Exit Portal!'
+        : `Stand close to a locked cage, then press E / HELP! (${this.objectiveCount}/${this.objectiveTotal} freed)`
+    );
   }
 
   protected updateSceneSpecific(time: number) {

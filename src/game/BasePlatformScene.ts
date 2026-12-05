@@ -2,7 +2,12 @@ import Phaser from 'phaser';
 import { COSMETIC_CATALOG } from '../data/cosmetics';
 import { HudSnapshot, RunResult } from '../types/game';
 import { soundFx } from '../utils/audio';
-import { LOFI_GAMEPLAY_FRAMES } from '../utils/lofiSprites';
+import {
+  LOFI_ANIMATIONS,
+  LOFI_GAMEPLAY_FRAMES,
+  LOFI_SPRITESHEET_KEY,
+  LofiAnimationKey,
+} from '../utils/lofiSprites';
 import { generateGameTextures } from './textures';
 import { SceneLaunchData, TouchInputState } from './types';
 
@@ -36,26 +41,35 @@ export abstract class BasePlatformScene extends Phaser.Scene {
   private coyoteUntil = 0;
   private groundedGraceUntil = 0;
   private jumpBufferUntil = 0;
-  private jumpStartedAt = 0;
   private landUntil = 0;
   private hurtAnimUntil = 0;
   private actionCelebrationUntil = 0;
   private wasGrounded = false;
   private prevVelocityY = 0;
   private currentHorizontalInputDir: -1 | 0 | 1 = 0;
-  private animFrameTimer = 0;
-  private animStep = 0;
-  private idleFrameTimer = 0;
-  private idleStep = 0;
-  private fallFrameTimer = 0;
-  private fallStep = 0;
+  private currentAnimKey: LofiAnimationKey | null = null;
   private lastTouchJump = false;
   private lastTouchInteract = false;
+  private pendingTouchInteract = false;
+
+  private domInput = {
+    left: false,
+    right: false,
+  };
+  private domJustPressed = {
+    jump: false,
+    interact: false,
+    pause: false,
+  };
+  private keydownHandler: ((e: KeyboardEvent) => void) | null = null;
+  private keyupHandler: ((e: KeyboardEvent) => void) | null = null;
+  private blurHandler: (() => void) | null = null;
 
   protected cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   protected keyA!: Phaser.Input.Keyboard.Key;
   protected keyD!: Phaser.Input.Keyboard.Key;
   protected keyW!: Phaser.Input.Keyboard.Key;
+  protected keyS!: Phaser.Input.Keyboard.Key;
   protected keyE!: Phaser.Input.Keyboard.Key;
   protected keyF!: Phaser.Input.Keyboard.Key;
   protected keySpace!: Phaser.Input.Keyboard.Key;
@@ -88,12 +102,23 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     this.invulnUntil = 0;
     this.startTimeMs = 0;
     this.pausedAccumMs = 0;
-    this.jumpStartedAt = 0;
+    this.pauseStartedMs = 0;
+    this.coyoteUntil = 0;
+    this.groundedGraceUntil = 0;
+    this.jumpBufferUntil = 0;
     this.landUntil = 0;
     this.hurtAnimUntil = 0;
     this.actionCelebrationUntil = 0;
     this.wasGrounded = false;
     this.prevVelocityY = 0;
+    this.currentHorizontalInputDir = 0;
+    this.currentAnimKey = null;
+    this.lastTouchJump = false;
+    this.lastTouchInteract = false;
+    this.pendingTouchInteract = false;
+    this.lastHudPushAt = 0;
+    this.domInput = { left: false, right: false };
+    this.domJustPressed = { jump: false, interact: false, pause: false };
     this.activeHint = null;
     this.speechBubble = null;
   }
@@ -106,12 +131,74 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     }
   }
 
+  private registerLofiAnimations() {
+    if (!this.textures.exists(LOFI_SPRITESHEET_KEY)) return;
+    for (const spec of LOFI_ANIMATIONS) {
+      if (this.anims.exists(spec.key)) {
+        this.anims.remove(spec.key);
+      }
+      const frames = this.anims.generateFrameNumbers(LOFI_SPRITESHEET_KEY, {
+        frames: spec.frames,
+      });
+      if (frames.length > 0) {
+        this.anims.create({
+          key: spec.key,
+          frames,
+          frameRate: spec.frameRate,
+          repeat: spec.repeat,
+        });
+      }
+    }
+  }
+
+  protected playPlayerAnim(key: LofiAnimationKey, forceRestart = false) {
+    if (!this.player || !this.player.active) return;
+    if (!forceRestart && this.currentAnimKey === key) return;
+    this.currentAnimKey = key;
+    if (this.anims.exists(key)) {
+      this.player.play(key, !forceRestart);
+    }
+  }
+
+  public setTouchInput(key: keyof TouchInputState, active: boolean) {
+    if (!this.launchData?.touchInput) return;
+    const wasActive = this.launchData.touchInput[key];
+    this.launchData.touchInput[key] = active;
+    if (key === 'interact' && active && !wasActive && !this.isPaused && !this.runEnded) {
+      this.pendingTouchInteract = true;
+    }
+  }
+
+  public triggerInteract() {
+    if (this.isPaused || this.runEnded) return;
+    this.pendingTouchInteract = true;
+  }
+
+  public resetInputs() {
+    if (this.launchData?.touchInput) {
+      this.launchData.touchInput.left = false;
+      this.launchData.touchInput.right = false;
+      this.launchData.touchInput.jump = false;
+      this.launchData.touchInput.interact = false;
+    }
+    this.lastTouchJump = false;
+    this.lastTouchInteract = false;
+    this.pendingTouchInteract = false;
+    this.domInput.left = false;
+    this.domInput.right = false;
+    this.domJustPressed.jump = false;
+    this.domJustPressed.interact = false;
+    this.domJustPressed.pause = false;
+    this.input.keyboard?.resetKeys();
+  }
+
   protected triggerActionCelebration(durationMs = 360) {
     this.actionCelebrationUntil = this.time.now + durationMs;
   }
 
   protected setupCommonWorld(backdropKey: string, tileKey: string) {
     generateGameTextures(this, this.launchData?.cosmetic || COSMETIC_CATALOG[0]);
+    this.registerLofiAnimations();
 
     this.physics.world.setBounds(0, 0, this.worldWidth, this.worldHeight + 160);
     this.cameras.main.setBounds(0, 0, this.worldWidth, this.worldHeight);
@@ -141,14 +228,20 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     this.slimesGroup = this.physics.add.group();
     this.spikesGroup = this.physics.add.staticGroup();
 
-    // Create Tall Lofi Player (200x200 frame, feet sole baseline at y=194 -> offset 66 + height 128)
-    this.player = this.physics.add.sprite(this.lastCheckpoint.x, this.lastCheckpoint.y, 'lofi-idle-0');
+    // Create Tall Lofi Player (200x200 frame, feet sole baseline at y=194 -> offset 52 + height 142 = 194)
+    this.player = this.physics.add.sprite(
+      this.lastCheckpoint.x,
+      this.lastCheckpoint.y,
+      LOFI_SPRITESHEET_KEY,
+      0
+    );
     this.player.setDepth(10);
     this.player.setCollideWorldBounds(false);
     this.player.setMaxVelocity(320, 760);
     const body = this.player.body as Phaser.Physics.Arcade.Body;
-    body.setSize(40, 128);
-    body.setOffset(80, 66);
+    body.setSize(52, 142, false);
+    body.setOffset(74, 52);
+    this.playPlayerAnim('lofi-idle', true);
 
     // Build level layout
     this.buildLevel(tileKey);
@@ -196,6 +289,8 @@ export abstract class BasePlatformScene extends Phaser.Scene {
 
     this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
     this.setupKeyboard();
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanupInputListeners, this);
+    this.events.once(Phaser.Scenes.Events.DESTROY, this.cleanupInputListeners, this);
     this.startTimeMs = this.time.now;
     this.pushHud(true);
   }
@@ -252,16 +347,81 @@ export abstract class BasePlatformScene extends Phaser.Scene {
   }
 
   private setupKeyboard() {
-    if (!this.input.keyboard) return;
-    this.cursors = this.input.keyboard.createCursorKeys();
-    this.keyA = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A);
-    this.keyD = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D);
-    this.keyW = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W);
-    this.keyE = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
-    this.keyF = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.F);
-    this.keySpace = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
-    this.keyP = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.P);
-    this.keyEsc = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
+    this.cleanupInputListeners();
+
+    if (this.input.keyboard) {
+      this.cursors = this.input.keyboard.createCursorKeys();
+      this.keyA = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A, true);
+      this.keyD = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D, true);
+      this.keyW = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W, true);
+      this.keyS = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S, true);
+      this.keyE = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E, true);
+      this.keyF = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.F, true);
+      this.keySpace = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE, true);
+      this.keyP = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.P, true);
+      this.keyEsc = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC, true);
+    }
+
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+    };
+
+    // Passive DOM fallback ensures keyboard input works reliably even if focus/Phaser queue drops an event
+    this.keydownHandler = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
+      const code = e.code;
+      const key = e.key.toLowerCase();
+
+      if (code === 'ArrowLeft' || code === 'KeyA' || key === 'a') {
+        this.domInput.left = true;
+      } else if (code === 'ArrowRight' || code === 'KeyD' || key === 'd') {
+        this.domInput.right = true;
+      } else if (
+        !e.repeat &&
+        (code === 'Space' || code === 'ArrowUp' || code === 'KeyW' || key === 'w')
+      ) {
+        this.domJustPressed.jump = true;
+      } else if (!e.repeat && (code === 'KeyE' || code === 'KeyF' || key === 'e' || key === 'f')) {
+        this.domJustPressed.interact = true;
+      } else if (!e.repeat && (code === 'KeyP' || code === 'Escape' || key === 'p')) {
+        this.domJustPressed.pause = true;
+      }
+    };
+
+    this.keyupHandler = (e: KeyboardEvent) => {
+      const code = e.code;
+      const key = e.key.toLowerCase();
+      if (code === 'ArrowLeft' || code === 'KeyA' || key === 'a') {
+        this.domInput.left = false;
+      } else if (code === 'ArrowRight' || code === 'KeyD' || key === 'd') {
+        this.domInput.right = false;
+      }
+    };
+
+    this.blurHandler = () => {
+      this.resetInputs();
+    };
+
+    window.addEventListener('keydown', this.keydownHandler);
+    window.addEventListener('keyup', this.keyupHandler);
+    window.addEventListener('blur', this.blurHandler);
+  }
+
+  private cleanupInputListeners() {
+    if (this.keydownHandler) {
+      window.removeEventListener('keydown', this.keydownHandler);
+      this.keydownHandler = null;
+    }
+    if (this.keyupHandler) {
+      window.removeEventListener('keyup', this.keyupHandler);
+      this.keyupHandler = null;
+    }
+    if (this.blurHandler) {
+      window.removeEventListener('blur', this.blurHandler);
+      this.blurHandler = null;
+    }
   }
 
   public setPaused(paused: boolean) {
@@ -270,9 +430,12 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     if (paused) {
       this.pauseStartedMs = this.time.now;
       this.physics.world.pause();
+      this.anims.pauseAll();
+      this.resetInputs();
     } else {
       this.pausedAccumMs += Math.max(0, this.time.now - this.pauseStartedMs);
       this.physics.world.resume();
+      this.anims.resumeAll();
     }
     this.pushHud(true);
   }
@@ -295,7 +458,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     // Stomp from above defeats slime cleanly based on Lofi's feet vs slime top
     if (pBody.velocity.y > 60 && pBody.bottom <= slimeBody.top + 24) {
       pBody.setVelocityY(-410);
-      this.jumpStartedAt = this.time.now;
+      this.playPlayerAnim('lofi-jump', true);
       this.coinsCollected += 20;
       soundFx.interact();
       slime.destroy();
@@ -313,7 +476,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     soundFx.hurt();
 
     if (this.hearts <= 0) {
-      this.player.setTexture('lofi-hurt');
+      this.playPlayerAnim('lofi-hurt', true);
       this.finishRun(false, reason);
       return;
     }
@@ -326,6 +489,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
       this.player.setVelocity(knockDir * 210, -290);
     }
 
+    this.playPlayerAnim('lofi-hurt', true);
     this.flashHint(`${reason} (${this.hearts}/${this.maxHearts} hearts left)`);
     this.pushHud(true);
   }
@@ -334,8 +498,9 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     if (this.runEnded) return;
     this.runEnded = true;
     this.player.setAlpha(1);
-    this.player.setTexture(won ? 'lofi-celebrate' : 'lofi-hurt');
+    this.playPlayerAnim(won ? 'lofi-celebrate' : 'lofi-hurt', true);
     this.physics.world.pause();
+    this.resetInputs();
 
     if (won) {
       soundFx.victory();
@@ -372,40 +537,65 @@ export abstract class BasePlatformScene extends Phaser.Scene {
   }
 
   public update(time: number, delta: number) {
-    if (this.input.keyboard) {
-      if (Phaser.Input.Keyboard.JustDown(this.keyP) || Phaser.Input.Keyboard.JustDown(this.keyEsc)) {
-        this.launchData.callbacks.onTogglePauseRequest();
-        return;
-      }
+    // Consume all JustDown flags eagerly so none remain buffered across frames
+    const pJust = this.keyP ? Phaser.Input.Keyboard.JustDown(this.keyP) : false;
+    const escJust = this.keyEsc ? Phaser.Input.Keyboard.JustDown(this.keyEsc) : false;
+    const domPause = this.domJustPressed.pause;
+    this.domJustPressed.pause = false;
+
+    if (!this.runEnded && (pJust || escJust || domPause)) {
+      this.domJustPressed.jump = false;
+      this.domJustPressed.interact = false;
+      this.pendingTouchInteract = false;
+      this.launchData.callbacks.onTogglePauseRequest();
+      return;
     }
 
-    if (this.isPaused || this.runEnded) return;
+    if (this.isPaused || this.runEnded) {
+      this.domJustPressed.jump = false;
+      this.domJustPressed.interact = false;
+      this.pendingTouchInteract = false;
+      return;
+    }
+
+    const upJust = this.cursors?.up ? Phaser.Input.Keyboard.JustDown(this.cursors.up) : false;
+    const wJust = this.keyW ? Phaser.Input.Keyboard.JustDown(this.keyW) : false;
+    const spaceJust = this.keySpace ? Phaser.Input.Keyboard.JustDown(this.keySpace) : false;
+    const eJust = this.keyE ? Phaser.Input.Keyboard.JustDown(this.keyE) : false;
+    const fJust = this.keyF ? Phaser.Input.Keyboard.JustDown(this.keyF) : false;
+
+    const phaserJumpPressed = upJust || wJust || spaceJust;
+    const phaserInteractPressed = eJust || fJust;
+    const domJump = this.domJustPressed.jump;
+    const domInteract = this.domJustPressed.interact;
+    this.domJustPressed.jump = false;
+    this.domJustPressed.interact = false;
 
     const touch: TouchInputState = this.launchData.touchInput;
-    const leftDown = Boolean(this.cursors?.left?.isDown || this.keyA?.isDown || touch.left);
-    const rightDown = Boolean(this.cursors?.right?.isDown || this.keyD?.isDown || touch.right);
+    const leftDown = Boolean(
+      this.cursors?.left?.isDown || this.keyA?.isDown || this.domInput.left || touch.left
+    );
+    const rightDown = Boolean(
+      this.cursors?.right?.isDown || this.keyD?.isDown || this.domInput.right || touch.right
+    );
+
     const jumpPressed =
-      Boolean(
-        (this.cursors && Phaser.Input.Keyboard.JustDown(this.cursors.up)) ||
-          (this.keyW && Phaser.Input.Keyboard.JustDown(this.keyW)) ||
-          (this.keySpace && Phaser.Input.Keyboard.JustDown(this.keySpace))
-      ) ||
-      (touch.jump && !this.lastTouchJump);
+      phaserJumpPressed || (!phaserJumpPressed && domJump) || (touch.jump && !this.lastTouchJump);
     this.lastTouchJump = touch.jump;
 
-    const interactPressed =
-      Boolean(
-        (this.keyE && Phaser.Input.Keyboard.JustDown(this.keyE)) ||
-          (this.keyF && Phaser.Input.Keyboard.JustDown(this.keyF))
-      ) ||
-      (touch.interact && !this.lastTouchInteract);
+    const touchInteract =
+      this.pendingTouchInteract || (touch.interact && !this.lastTouchInteract);
+    this.pendingTouchInteract = false;
     this.lastTouchInteract = touch.interact;
+
+    const interactPressed =
+      phaserInteractPressed || (!phaserInteractPressed && domInteract) || touchInteract;
 
     const pBody = this.player.body as Phaser.Physics.Arcade.Body;
     const onGround = pBody.blocked.down || pBody.touching.down;
 
     if (!this.wasGrounded && onGround && this.prevVelocityY > 180) {
-      this.landUntil = time + 145;
+      this.landUntil = time + 140;
     }
     if (onGround) {
       this.coyoteUntil = time + 115;
@@ -436,8 +626,8 @@ export abstract class BasePlatformScene extends Phaser.Scene {
       this.jumpBufferUntil = 0;
       this.coyoteUntil = 0;
       this.groundedGraceUntil = 0;
-      this.jumpStartedAt = time;
       this.landUntil = 0;
+      this.playPlayerAnim('lofi-jump', true);
       soundFx.jump();
     }
 
@@ -455,52 +645,33 @@ export abstract class BasePlatformScene extends Phaser.Scene {
       this.onInteractPressed(time);
     }
 
-    // Visual animation state machine (using 16 official Lofi frames)
+    // Visual animation state machine powered by registered Phaser animations on 'lofi-sheet'
     if (time < this.invulnUntil) {
       this.player.setAlpha(Math.floor(time / 90) % 2 === 0 ? 0.55 : 1);
     } else {
       this.player.setAlpha(1);
     }
 
-    const groundedVisual = onGround || (time <= this.groundedGraceUntil && pBody.velocity.y >= -20);
+    const groundedVisual =
+      onGround || (time <= this.groundedGraceUntil && pBody.velocity.y >= -20 && pBody.velocity.y < 140);
+    const movingHorizontally = leftDown !== rightDown;
 
     if (time < this.hurtAnimUntil) {
-      this.player.setTexture('lofi-hurt');
+      this.playPlayerAnim('lofi-hurt');
     } else if (time < this.actionCelebrationUntil) {
-      this.player.setTexture('lofi-celebrate');
+      this.playPlayerAnim('lofi-celebrate');
     } else if (!groundedVisual) {
       if (pBody.velocity.y < -40) {
-        if (time - this.jumpStartedAt < 75) {
-          this.player.setTexture('lofi-jump-0');
-        } else if (pBody.velocity.y < -150) {
-          this.player.setTexture('lofi-jump-1');
-        } else {
-          this.player.setTexture('lofi-jump-2');
-        }
+        this.playPlayerAnim('lofi-jump');
       } else {
-        this.fallFrameTimer += delta;
-        if (this.fallFrameTimer > 130) {
-          this.fallFrameTimer = 0;
-          this.fallStep = (this.fallStep + 1) % 2;
-        }
-        this.player.setTexture(this.fallStep === 0 ? 'lofi-fall-0' : 'lofi-fall-1');
+        this.playPlayerAnim('lofi-fall');
       }
-    } else if (time < this.landUntil && Math.abs(pBody.velocity.x) <= 95) {
-      this.player.setTexture('lofi-land');
-    } else if (Math.abs(pBody.velocity.x) > 30) {
-      this.animFrameTimer += delta;
-      if (this.animFrameTimer > 95) {
-        this.animFrameTimer = 0;
-        this.animStep = (this.animStep + 1) % 4;
-      }
-      this.player.setTexture(`lofi-run-${this.animStep}`);
+    } else if (time < this.landUntil && !movingHorizontally && Math.abs(pBody.velocity.x) <= 95) {
+      this.playPlayerAnim('lofi-land');
+    } else if (Math.abs(pBody.velocity.x) > 25 || movingHorizontally) {
+      this.playPlayerAnim('lofi-run');
     } else {
-      this.idleFrameTimer += delta;
-      if (this.idleFrameTimer > 195) {
-        this.idleFrameTimer = 0;
-        this.idleStep = (this.idleStep + 1) % 4;
-      }
-      this.player.setTexture(`lofi-idle-${this.idleStep}`);
+      this.playPlayerAnim('lofi-idle');
     }
 
     this.wasGrounded = onGround;
@@ -557,3 +728,4 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     });
   }
 }
+

@@ -1,6 +1,13 @@
 import Phaser from 'phaser';
 import { PlayerCosmetic } from '../types/game';
-import { LOFI_GAMEPLAY_FRAMES, drawRecoloredLofiToCanvas } from '../utils/lofiSprites';
+import {
+  LOFI_FRAME_SIZE,
+  LOFI_GAMEPLAY_FRAMES,
+  LOFI_SHEET_COLS,
+  LOFI_SHEET_ROWS,
+  LOFI_SPRITESHEET_KEY,
+  drawRecoloredLofiToCanvas,
+} from '../utils/lofiSprites';
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -25,33 +32,55 @@ function makeCanvasTexture(
     scene.textures.remove(key);
   }
   const tex = scene.textures.createCanvas(key, width, height);
-  if (!tex) return;
+  if (!tex) return null;
   const ctx = tex.getContext();
   ctx.clearRect(0, 0, width, height);
   draw(ctx);
   tex.refresh();
+  return tex;
 }
 
 export function generateGameTextures(scene: Phaser.Scene, cosmetic: PlayerCosmetic) {
-  // Build official tall Lofi animation frames (200x200 transparent sprites) with scarf-only cosmetic recoloring
-  for (const frame of LOFI_GAMEPLAY_FRAMES) {
-    if (!scene.textures.exists(frame.rawKey)) continue;
-    const sourceImg = scene.textures.get(frame.rawKey).getSourceImage() as
-      | HTMLImageElement
-      | HTMLCanvasElement
-      | undefined;
-    if (!sourceImg) continue;
-    const w =
-      sourceImg instanceof HTMLImageElement
-        ? sourceImg.naturalWidth || sourceImg.width
-        : sourceImg.width;
-    const h =
-      sourceImg instanceof HTMLImageElement
-        ? sourceImg.naturalHeight || sourceImg.height
-        : sourceImg.height;
-    makeCanvasTexture(scene, frame.textureKey, w || 200, h || 200, (ctx) => {
-      drawRecoloredLofiToCanvas(sourceImg, ctx, cosmetic.scarfColor);
-    });
+  // Build unified official tall Lofi spritesheet (4x4 grid of 200x200 frames) with scarf-only cosmetic recoloring
+  const sheetWidth = LOFI_SHEET_COLS * LOFI_FRAME_SIZE;
+  const sheetHeight = LOFI_SHEET_ROWS * LOFI_FRAME_SIZE;
+  const scratchCanvas = document.createElement('canvas');
+  scratchCanvas.width = LOFI_FRAME_SIZE;
+  scratchCanvas.height = LOFI_FRAME_SIZE;
+  const scratchCtx = scratchCanvas.getContext('2d');
+
+  if (scene.textures.exists(LOFI_SPRITESHEET_KEY)) {
+    scene.textures.remove(LOFI_SPRITESHEET_KEY);
+  }
+  const sheetTex = scene.textures.createCanvas(LOFI_SPRITESHEET_KEY, sheetWidth, sheetHeight);
+  if (sheetTex) {
+    const sheetCtx = sheetTex.getContext();
+    sheetCtx.clearRect(0, 0, sheetWidth, sheetHeight);
+
+    for (const frame of LOFI_GAMEPLAY_FRAMES) {
+      const col = frame.frameIndex % LOFI_SHEET_COLS;
+      const row = Math.floor(frame.frameIndex / LOFI_SHEET_COLS);
+      const cellX = col * LOFI_FRAME_SIZE;
+      const cellY = row * LOFI_FRAME_SIZE;
+
+      if (scene.textures.exists(frame.rawKey)) {
+        const sourceImg = scene.textures.get(frame.rawKey).getSourceImage() as
+          | HTMLImageElement
+          | HTMLCanvasElement
+          | undefined;
+        if (sourceImg && scratchCtx) {
+          scratchCtx.clearRect(0, 0, LOFI_FRAME_SIZE, LOFI_FRAME_SIZE);
+          drawRecoloredLofiToCanvas(sourceImg, scratchCtx, cosmetic.scarfColor);
+          sheetCtx.drawImage(scratchCanvas, cellX, cellY, LOFI_FRAME_SIZE, LOFI_FRAME_SIZE);
+        } else if (sourceImg) {
+          sheetCtx.drawImage(sourceImg, cellX, cellY, LOFI_FRAME_SIZE, LOFI_FRAME_SIZE);
+        }
+      }
+
+      sheetTex.add(frame.frameIndex, 0, cellX, cellY, LOFI_FRAME_SIZE, LOFI_FRAME_SIZE);
+    }
+
+    sheetTex.refresh();
   }
 
   // Daytime snowy stone tile (64x64)
@@ -193,18 +222,74 @@ export function generateGameTextures(scene: Phaser.Scene, cosmetic: PlayerCosmet
     });
   }
 
-  // Ice Spikes Hazard (48x24)
+  // Danger Red Spikes Hazard (48x24)
   makeCanvasTexture(scene, 'ice-spikes', 48, 24, (ctx) => {
-    ctx.fillStyle = '#7dd3fc';
-    ctx.strokeStyle = '#0b223f';
-    ctx.lineWidth = 2.2;
+    // Subtle crimson aura behind each spike for immediate contrast on snow & dark ruins
     for (let x = 0; x < 48; x += 16) {
+      const cx = x + 8;
+      const glow = ctx.createRadialGradient(cx, 15, 1, cx, 15, 11);
+      glow.addColorStop(0, 'rgba(239, 68, 68, 0.42)');
+      glow.addColorStop(0.6, 'rgba(220, 38, 38, 0.18)');
+      glow.addColorStop(1, 'rgba(220, 38, 38, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(x, 2, 16, 22);
+    }
+
+    ctx.lineJoin = 'miter';
+    ctx.lineWidth = 2.2;
+
+    for (let x = 0; x < 48; x += 16) {
+      const leftX = x + 1.2;
+      const tipX = x + 8;
+      const rightX = x + 14.8;
+      const tipY = 2.5;
+      const baseY = 22.8;
+
+      // Primary rich crimson red body (lit left/center)
+      const bodyGrad = ctx.createLinearGradient(tipX, tipY, tipX, baseY);
+      bodyGrad.addColorStop(0, '#ef4444');
+      bodyGrad.addColorStop(0.55, '#dc2626');
+      bodyGrad.addColorStop(1, '#991b1b');
+      ctx.fillStyle = bodyGrad;
       ctx.beginPath();
-      ctx.moveTo(x + 1, 23);
-      ctx.lineTo(x + 8, 3);
-      ctx.lineTo(x + 15, 23);
+      ctx.moveTo(leftX, baseY);
+      ctx.lineTo(tipX, tipY);
+      ctx.lineTo(rightX, baseY);
       ctx.closePath();
       ctx.fill();
+
+      // Darker red right facet shading for 3D depth & sharp blade edge
+      ctx.fillStyle = '#7f1d1d';
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY + 0.5);
+      ctx.lineTo(rightX, baseY);
+      ctx.lineTo(tipX, baseY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle bright red/rose highlight along left edge and center ridge
+      ctx.strokeStyle = '#fca5a5';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(leftX + 1.6, baseY - 1.5);
+      ctx.lineTo(tipX - 0.3, tipY + 1.6);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(254, 202, 202, 0.65)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY + 2);
+      ctx.lineTo(tipX, baseY - 2);
+      ctx.stroke();
+
+      // Crisp dark ink outline matching LOFI QUEST art style
+      ctx.strokeStyle = '#2a060b';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(leftX, baseY);
+      ctx.lineTo(tipX, tipY);
+      ctx.lineTo(rightX, baseY);
+      ctx.closePath();
       ctx.stroke();
     }
   });

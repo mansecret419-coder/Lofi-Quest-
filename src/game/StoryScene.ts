@@ -32,7 +32,7 @@ export class StoryScene extends BasePlatformScene {
     this.gateColliders = [];
 
     this.setupCommonWorld('bg-story', 'tile-snow-day');
-    this.flashHint('Push the crate onto the blue Rune Pad (or press E / USE near it) to open the Ice Gate!');
+    this.flashHint('Push the crate onto the blue Rune Pad (or press E / HELP near it) to open the Ice Gate!');
   }
 
   protected buildLevel(tileKey: string) {
@@ -146,7 +146,11 @@ export class StoryScene extends BasePlatformScene {
   }
 
   protected onInteractPressed() {
-    if (this.gateUnlocked) return;
+    if (this.gateUnlocked) {
+      soundFx.click();
+      this.flashHint('Ice Gate is open! Head right to claim the Ancient Crystal!');
+      return;
+    }
     const pBody = this.player.body as Phaser.Physics.Arcade.Body;
     const dist = Phaser.Math.Distance.Between(
       this.player.x,
@@ -156,6 +160,9 @@ export class StoryScene extends BasePlatformScene {
     );
     if (dist < 100) {
       this.unlockGate();
+    } else {
+      soundFx.click();
+      this.flashHint('Push the crate onto the blue Rune Pad, or press E / HELP near it!');
     }
   }
 
