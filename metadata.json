@@ -1,0 +1,6 @@
+{
+  "name": "LOFI QUEST",
+  "description": "A 2D side-scrolling survival-puzzle adventure set across snowy alpine islands with Story Mode, Rescue Mode, and optional Sui zkLogin and Kiosk integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

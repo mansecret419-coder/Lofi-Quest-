@@ -1,0 +1,641 @@
+import React, { useState } from 'react';
+import {
+  Backpack,
+  CalendarDays,
+  CheckCircle2,
+  Clock,
+  Gift,
+  Lock,
+  Palette,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Trophy,
+  X,
+} from 'lucide-react';
+import { COSMETIC_CATALOG } from '../../data/cosmetics';
+import { ISLANDS } from '../../data/levels';
+import { PlayerProfile, RunResult } from '../../types/game';
+import { LevelConfig } from '../../types/levels';
+import { GoldCoinIcon, HeartIcon, LofiCharacter } from '../common/LofiArtwork';
+import { soundFx } from '../../utils/audio';
+import { LofiPoseKey } from '../../utils/lofiSprites';
+
+/* ------------------------------------------------------------------ */
+/* 1. RESULTS MODAL (Level Complete & Game Over)                      */
+/* ------------------------------------------------------------------ */
+interface ResultsModalProps {
+  result: RunResult;
+  profile: PlayerProfile;
+  onRetry: () => void;
+  onSwitchMode: () => void;
+  onReturnLobby: () => void;
+}
+
+export function ResultsModal({
+  result,
+  profile,
+  onRetry,
+  onSwitchMode,
+  onReturnLobby,
+}: ResultsModalProps) {
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedMsg, setSubmittedMsg] = useState<string | null>(null);
+
+  const handleSubmitLeaderboard = async () => {
+    soundFx.click();
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/leaderboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerName: profile.name,
+          mode: result.mode,
+          levelId: result.levelId,
+          coins: result.coinsEarned,
+          durationSec: result.durationSec,
+          objectiveCount: result.objectiveCount,
+          authType: profile.authProvider,
+        }),
+      });
+      const json = (await res.json()) as { entry?: { score: number }; error?: string };
+      if (res.ok && json.entry) {
+        setSubmittedMsg(`Submitted! Offchain Verified Score: ${json.entry.score}`);
+      } else {
+        setSubmittedMsg(json.error || 'Could not submit score.');
+      }
+    } catch {
+      setSubmittedMsg('Leaderboard server unreachable.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const skin =
+    COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="navy-panel rounded-2xl max-w-md w-full p-5 sm:p-6 text-center flex flex-col gap-3.5">
+        <div>
+          <span
+            className={`inline-block px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border ${
+              result.won
+                ? 'bg-emerald-400/20 border-emerald-300 text-emerald-200'
+                : 'bg-rose-500/20 border-rose-300 text-rose-200'
+            }`}
+          >
+            {result.mode === 'story' ? 'Story Mode' : 'Rescue Mode'} &bull;{' '}
+            {result.won ? 'Victory' : 'Defeated'}
+          </span>
+          <div className="flex justify-center mt-2">
+            <LofiCharacter
+              pose={result.won ? 'celebrate' : 'hurt'}
+              scarfColor={skin.scarfColor}
+              scarfAccent={skin.scarfAccent}
+              className="w-28 h-28 drop-shadow-[0_10px_20px_rgba(4,12,26,0.75)]"
+            />
+          </div>
+          <h2 className="font-display font-bold text-2xl sm:text-3xl text-white text-stroke-dark mt-1">
+            {result.won ? 'QUEST COMPLETE!' : 'TRY AGAIN, EXPLORER!'}
+          </h2>
+          <p className="text-xs text-sky-200/85 font-semibold mt-1">
+            {result.won
+              ? `Cleared ${result.levelName} cleanly!`
+              : result.reason || 'Lofi ran out of hearts in the frozen ruins.'}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 text-left">
+          <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3">
+            <div className="text-[10px] font-bold text-sky-300 uppercase">Objective</div>
+            <div className="font-mono-num font-black text-lg text-white">
+              {result.objectiveCount} / {result.objectiveTotal}
+            </div>
+          </div>
+          <div className="rounded-xl bg-[#071326] border border-amber-400/40 p-3">
+            <div className="text-[10px] font-bold text-amber-300 uppercase">Coins Earned</div>
+            <div className="font-mono-num font-black text-lg text-amber-300 flex items-center gap-1.5">
+              <GoldCoinIcon className="w-4 h-4" />+{result.coinsEarned}
+            </div>
+          </div>
+          <div className="rounded-xl bg-[#071326] border border-cyan-400/35 p-3">
+            <div className="text-[10px] font-bold text-cyan-300 uppercase">XP Gained</div>
+            <div className="font-mono-num font-black text-lg text-cyan-200">+{result.xpEarned} XP</div>
+          </div>
+          <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3">
+            <div className="text-[10px] font-bold text-sky-300 uppercase flex items-center gap-1">
+              <Clock className="w-3 h-3" /> Clear Time
+            </div>
+            <div className="font-mono-num font-black text-lg text-white flex items-center justify-between">
+              <span>{result.durationSec}s</span>
+              <span className="flex items-center gap-0.5">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <HeartIcon key={i} filled={i < result.heartsRemaining} className="w-3.5 h-3.5" />
+                ))}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {result.won && (
+          <div className="flex flex-col gap-1.5">
+            <button
+              type="button"
+              disabled={submitting || Boolean(submittedMsg)}
+              onClick={handleSubmitLeaderboard}
+              className="w-full py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 disabled:opacity-60 border border-cyan-300/60 text-xs font-extrabold text-cyan-200 flex items-center justify-center gap-1.5"
+            >
+              <Trophy className="w-3.5 h-3.5 text-amber-300" />
+              {submittedMsg || (submitting ? 'Submitting Score...' : 'Post Score to Offchain Leaderboard')}
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.click();
+              onRetry();
+            }}
+            className="gold-cta py-2.5 rounded-xl font-display font-bold text-base text-slate-950 flex items-center justify-center gap-2"
+          >
+            <RotateCcw className="w-4 h-4" />
+            {result.won ? 'Play Again' : 'Retry Level'}
+          </button>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.click();
+                onSwitchMode();
+              }}
+              className="py-2 rounded-xl bg-sky-600/35 hover:bg-sky-600/50 border border-sky-300/50 text-xs font-extrabold text-white"
+            >
+              {result.mode === 'story' ? 'Try Rescue Mode' : 'Try Story Mode'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.click();
+                onReturnLobby();
+              }}
+              className="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-sky-400/35 text-xs font-extrabold text-sky-100"
+            >
+              Return to Lobby
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 2. ISLAND SELECT MODAL (3 Islands x 4 Levels Roadmap)              */
+/* ------------------------------------------------------------------ */
+interface IslandSelectModalProps {
+  profile: PlayerProfile;
+  onPlayLevel: (level: LevelConfig) => void;
+  onClose: () => void;
+}
+
+export function IslandSelectModal({ profile, onPlayLevel, onClose }: IslandSelectModalProps) {
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="navy-panel rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-sky-400/30">
+          <div>
+            <h2 className="font-display font-bold text-2xl text-white">ISLAND ROADMAP</h2>
+            <p className="text-xs text-sky-200/80 font-semibold">
+              3 Islands &times; 4 Levels &mdash; Frostpeak Valley &amp; Moonlit Ruins Chapter 1 are live today
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close island map"
+            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-200"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-3 gap-4">
+          {ISLANDS.map((island) => (
+            <div
+              key={island.id}
+              className="rounded-2xl bg-[#071326] border border-sky-400/35 p-3.5 flex flex-col gap-2.5"
+            >
+              <div>
+                <h3 className="font-display font-bold text-lg text-cyan-200">{island.name}</h3>
+                <p className="text-[11px] text-sky-200/70">{island.subtitle}</p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                {island.levels.map((lvl) => {
+                  const completed = profile.completedLevelIds.includes(lvl.id);
+                  const playable = lvl.playableInVerticalSlice;
+                  return (
+                    <div
+                      key={lvl.id}
+                      className={`rounded-xl p-2.5 border flex items-center justify-between gap-2 ${
+                        playable
+                          ? 'bg-[#0e264a] border-cyan-400/60'
+                          : 'bg-slate-900/70 border-slate-700/80 opacity-75'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-sky-500/25 text-sky-200 uppercase">
+                            {lvl.mode}
+                          </span>
+                          <span className="text-xs font-extrabold text-white truncate">
+                            {lvl.orderInIsland}. {lvl.title}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-sky-200/70 mt-0.5 truncate">
+                          {playable ? lvl.objectiveTitle : 'Upcoming Expansion Stage'}
+                        </div>
+                      </div>
+
+                      {playable ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundFx.click();
+                            onPlayLevel(lvl);
+                          }}
+                          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] flex items-center gap-1"
+                        >
+                          {completed ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                          ) : (
+                            <Play className="w-3 h-3 fill-current" />
+                          )}
+                          {completed ? 'REPLAY' : 'PLAY'}
+                        </button>
+                      ) : (
+                        <span className="shrink-0 px-2 py-1 rounded-lg bg-slate-800 text-slate-400 text-[10px] font-bold flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          LOCKED
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. INVENTORY MODAL                                                 */
+/* ------------------------------------------------------------------ */
+export function InventoryModal({ profile, onClose }: { profile: PlayerProfile; onClose: () => void }) {
+  const [viewPose, setViewPose] = useState<LofiPoseKey>('front');
+  const equippedSkin =
+    COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="navy-panel rounded-2xl max-w-lg w-full p-5 flex flex-col gap-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Backpack className="w-5 h-5 text-amber-300" />
+            <h2 className="font-display font-bold text-2xl text-white">INVENTORY &amp; RELICS</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close inventory"
+            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="rounded-xl bg-[#071326] border border-sky-400/40 p-3 flex items-center gap-4">
+          <div className="w-20 h-24 rounded-xl bg-[#0d274d] border border-sky-400/35 flex items-center justify-center shrink-0 p-1">
+            <LofiCharacter
+              pose={viewPose}
+              scarfColor={equippedSkin.scarfColor}
+              scarfAccent={equippedSkin.scarfAccent}
+              className="w-full h-full"
+            />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[10px] font-black uppercase tracking-wider text-cyan-300">
+              Active Adventurer Gear
+            </div>
+            <div className="font-display font-bold text-base text-white truncate">
+              {equippedSkin.name}
+            </div>
+            <p className="text-[11px] text-sky-200/75 mt-0.5 line-clamp-1">
+              {equippedSkin.description}
+            </p>
+            <div className="flex items-center gap-1.5 mt-2">
+              {(
+                [
+                  { id: 'front', label: 'Front' },
+                  { id: 'side', label: 'Side' },
+                  { id: 'back', label: 'Back' },
+                ] as const
+              ).map((angle) => (
+                <button
+                  key={angle.id}
+                  type="button"
+                  onClick={() => {
+                    soundFx.click();
+                    setViewPose(angle.id);
+                  }}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border transition-colors ${
+                    viewPose === angle.id
+                      ? 'bg-cyan-400 text-slate-950 border-cyan-200'
+                      : 'bg-slate-800/90 text-sky-200 border-sky-400/30 hover:border-cyan-300'
+                  }`}
+                >
+                  {angle.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 max-h-[42vh] overflow-y-auto">
+          {profile.inventory.map((item) => (
+            <div
+              key={item.id}
+              className="rounded-xl bg-[#071326] border border-sky-400/35 p-3 flex items-center justify-between gap-3"
+            >
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-extrabold text-sm text-white">{item.name}</span>
+                  <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-sky-500/20 text-cyan-200">
+                    {item.source === 'onchain' ? 'Onchain Object' : 'Local Progress'}
+                  </span>
+                </div>
+                <p className="text-xs text-sky-200/75 mt-0.5">{item.description}</p>
+              </div>
+              <span className="font-mono-num font-black text-base text-amber-300 shrink-0">
+                x{item.quantity}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="text-[11px] text-sky-200/75 bg-sky-500/10 border border-sky-400/25 rounded-xl p-2.5">
+          Local relics and supplies persist automatically in your browser save. Onchain Sui objects appear here once Move contracts and a wallet are linked.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 4. DAILY REWARDS & EVENTS MODAL                                    */
+/* ------------------------------------------------------------------ */
+export function RewardsEventsModal({
+  profile,
+  initialTab = 'daily',
+  onClaimDaily,
+  onClose,
+}: {
+  profile: PlayerProfile;
+  initialTab?: 'daily' | 'events';
+  onClaimDaily: () => { claimed: boolean; message: string };
+  onClose: () => void;
+}) {
+  const [tab, setTab] = useState<'daily' | 'events'>(initialTab);
+  const [notice, setNotice] = useState<string | null>(null);
+  const today = new Date().toISOString().slice(0, 10);
+  const alreadyClaimed = profile.lastDailyClaimDate === today;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="navy-panel rounded-2xl max-w-lg w-full p-5 flex flex-col gap-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTab('daily')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 ${
+                tab === 'daily'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'bg-[#071326] text-sky-200 border border-sky-400/35'
+              }`}
+            >
+              <Gift className="w-3.5 h-3.5" />
+              Daily Rewards
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('events')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 ${
+                tab === 'events'
+                  ? 'bg-cyan-400 text-slate-950'
+                  : 'bg-[#071326] text-sky-200 border border-sky-400/35'
+              }`}
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              Island Events
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close rewards modal"
+            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {tab === 'daily' ? (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-7 gap-1.5">
+              {[1, 2, 3, 4, 5, 6, 7].map((day) => {
+                const claimed = day <= profile.claimedDailyDay;
+                return (
+                  <div
+                    key={day}
+                    className={`rounded-xl p-2 text-center border ${
+                      claimed
+                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                        : 'bg-[#071326] border-sky-400/35 text-sky-100'
+                    }`}
+                  >
+                    <div className="text-[10px] font-black">D{day}</div>
+                    <div className="text-[11px] font-mono-num font-bold text-amber-300 mt-1">
+                      +{50 + day * 25}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {notice && (
+              <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/40 px-3 py-2 text-xs font-bold text-emerald-200">
+                {notice}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={alreadyClaimed}
+              onClick={() => {
+                soundFx.coin();
+                const res = onClaimDaily();
+                setNotice(res.message);
+              }}
+              className="gold-cta disabled:opacity-55 py-2.5 rounded-xl font-display font-bold text-base text-slate-950"
+            >
+              {alreadyClaimed ? 'Already Claimed Today' : 'Claim Daily Explorer Cache'}
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2.5">
+            <div className="rounded-xl bg-[#071326] border border-cyan-400/40 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="font-display font-bold text-base text-white">
+                  Frostpeak Crystal Hunt
+                </span>
+                <span className="text-[10px] font-black px-2 py-0.5 rounded bg-cyan-400/20 text-cyan-200">
+                  ACTIVE
+                </span>
+              </div>
+              <p className="text-xs text-sky-200/80 mt-1">
+                Complete Story Mode Stage 1 to earn the Ancient Frost Crystal relic &amp; +150 bonus Coins.
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#071326] border border-violet-400/40 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="font-display font-bold text-base text-white">
+                  Moonlit Guard Rescue
+                </span>
+                <span className="text-[10px] font-black px-2 py-0.5 rounded bg-violet-400/20 text-violet-200">
+                  ACTIVE
+                </span>
+              </div>
+              <p className="text-xs text-sky-200/80 mt-1">
+                Free all 3 stranded villagers in Moonlit Ruins without losing all 3 hearts to earn the Village Warden Seal.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 5. CHARACTER CUSTOMIZE MODAL                                       */
+/* ------------------------------------------------------------------ */
+export function CustomizeModal({
+  profile,
+  onSelectOrUnlockSkin,
+  onClose,
+}: {
+  profile: PlayerProfile;
+  onSelectOrUnlockSkin: (skinId: string) => { success: boolean; message: string };
+  onClose: () => void;
+}) {
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="navy-panel rounded-2xl max-w-xl w-full p-5 flex flex-col gap-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Palette className="w-5 h-5 text-cyan-300" />
+            <h2 className="font-display font-bold text-2xl text-white">LOFI CUSTOMIZATION</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close customize modal"
+            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {COSMETIC_CATALOG.map((skin) => {
+            const unlocked = profile.unlockedCosmeticIds.includes(skin.id);
+            const equipped = profile.equippedCosmeticId === skin.id;
+
+            return (
+              <div
+                key={skin.id}
+                className={`rounded-2xl p-3 border flex items-center gap-3 ${
+                  equipped
+                    ? 'bg-sky-500/20 border-amber-300'
+                    : 'bg-[#071326] border-sky-400/35'
+                }`}
+              >
+                <LofiCharacter
+                  pose="front"
+                  scarfColor={skin.scarfColor}
+                  scarfAccent={skin.scarfAccent}
+                  className="w-14 h-[72px] shrink-0 drop-shadow-[0_4px_10px_rgba(4,12,26,0.65)]"
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="font-display font-bold text-sm text-white truncate">
+                    {skin.name}
+                  </div>
+                  <p className="text-[11px] text-sky-200/75 line-clamp-2 mt-0.5">
+                    {skin.description}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.click();
+                      const res = onSelectOrUnlockSkin(skin.id);
+                      setFeedback(res.message);
+                    }}
+                    className={`mt-2 px-3 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 ${
+                      equipped
+                        ? 'bg-emerald-400 text-slate-950'
+                        : unlocked
+                        ? 'bg-cyan-400 text-slate-950'
+                        : skin.source === 'onchain'
+                        ? 'bg-slate-800 text-sky-200 border border-sky-400/40'
+                        : 'bg-amber-400 text-slate-950'
+                    }`}
+                  >
+                    {skin.source === 'onchain' && !unlocked ? (
+                      <>
+                        <Sparkles className="w-3 h-3" /> Kiosk ({skin.priceSui})
+                      </>
+                    ) : equipped ? (
+                      'EQUIPPED'
+                    ) : unlocked ? (
+                      'EQUIP'
+                    ) : (
+                      `UNLOCK (${skin.priceCoins} COINS)`
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {feedback && (
+          <div className="rounded-xl bg-sky-500/15 border border-cyan-300/45 px-3 py-2 text-xs font-bold text-cyan-100">
+            {feedback}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

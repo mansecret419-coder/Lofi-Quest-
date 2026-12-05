@@ -1,0 +1,240 @@
+import { COSMETIC_CATALOG } from '../../data/cosmetics';
+import { AuthProviderType, InventoryItem, PlayerProfile, PlayerSettings, RunResult } from '../../types/game';
+
+const STORAGE_KEY = 'lofi_quest_save_v1';
+
+export const DEFAULT_SETTINGS: PlayerSettings = {
+  soundEnabled: true,
+  musicVolume: 0.65,
+  sfxVolume: 0.75,
+  reducedMotion: false,
+  showTouchControls: 'auto',
+};
+
+export function createDefaultProfile(): PlayerProfile {
+  return {
+    name: 'LofiExplorer',
+    level: 1,
+    xp: 0,
+    xpToNext: 100,
+    coins: 0,
+    suiShardsCollected: 0,
+    authProvider: 'guest',
+    walletAddress: null,
+    zkLoginAddress: null,
+    equippedCosmeticId: 'classic-explorer',
+    unlockedCosmeticIds: ['classic-explorer'],
+    unlockedLevelIds: ['frostpeak-1', 'moonruins-1'],
+    completedLevelIds: [],
+    inventory: [
+      {
+        id: 'starter-backpack',
+        name: 'Expedition Backpack',
+        category: 'supply',
+        quantity: 1,
+        description: 'Essential frost-insulated pack carried by Lofi across the islands.',
+        source: 'local',
+      },
+    ],
+    claimedDailyDay: 0,
+    lastDailyClaimDate: null,
+    settings: { ...DEFAULT_SETTINGS },
+  };
+}
+
+export function loadProfile(): PlayerProfile {
+  if (typeof window === 'undefined') return createDefaultProfile();
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createDefaultProfile();
+    const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
+    const defaults = createDefaultProfile();
+    return {
+      ...defaults,
+      ...parsed,
+      settings: {
+        ...DEFAULT_SETTINGS,
+        ...(parsed.settings || {}),
+      },
+      unlockedCosmeticIds:
+        Array.isArray(parsed.unlockedCosmeticIds) && parsed.unlockedCosmeticIds.length > 0
+          ? parsed.unlockedCosmeticIds
+          : defaults.unlockedCosmeticIds,
+      unlockedLevelIds:
+        Array.isArray(parsed.unlockedLevelIds) && parsed.unlockedLevelIds.length > 0
+          ? Array.from(new Set([...defaults.unlockedLevelIds, ...parsed.unlockedLevelIds]))
+          : defaults.unlockedLevelIds,
+      completedLevelIds: Array.isArray(parsed.completedLevelIds) ? parsed.completedLevelIds : [],
+      inventory: Array.isArray(parsed.inventory) && parsed.inventory.length > 0 ? parsed.inventory : defaults.inventory,
+    };
+  } catch {
+    return createDefaultProfile();
+  }
+}
+
+export function saveProfile(profile: PlayerProfile): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota issues cleanly
+  }
+}
+
+export function addXpAndCoins(profile: PlayerProfile, xpGain: number, coinGain: number): PlayerProfile {
+  let xp = profile.xp + Math.max(0, Math.round(xpGain));
+  let level = profile.level;
+  let xpToNext = profile.xpToNext;
+
+  while (xp >= xpToNext) {
+    xp -= xpToNext;
+    level += 1;
+    xpToNext = Math.round(xpToNext * 1.35);
+  }
+
+  return {
+    ...profile,
+    level,
+    xp,
+    xpToNext,
+    coins: profile.coins + Math.max(0, Math.round(coinGain)),
+  };
+}
+
+export function applyRunResult(profile: PlayerProfile, result: RunResult): PlayerProfile {
+  let updated = addXpAndCoins(profile, result.xpEarned, result.coinsEarned);
+  updated = {
+    ...updated,
+    suiShardsCollected: updated.suiShardsCollected + Math.max(0, result.suiShardsEarned),
+  };
+
+  if (result.won) {
+    const completedSet = new Set([...updated.completedLevelIds, result.levelId]);
+    updated.completedLevelIds = Array.from(completedSet);
+
+    const rewardItemId = result.mode === 'story' ? 'ancient-frost-crystal' : 'village-warden-seal';
+    const rewardItemName = result.mode === 'story' ? 'Ancient Frost Crystal' : 'Village Warden Seal';
+    const rewardDesc =
+      result.mode === 'story'
+        ? 'Recovered from the Frostpeak Valley shrine portal.'
+        : 'Awarded by grateful villagers in Moonlit Ruins.';
+
+    const existing = updated.inventory.find((item) => item.id === rewardItemId);
+    let nextInventory: InventoryItem[];
+    if (existing) {
+      nextInventory = updated.inventory.map((item) =>
+        item.id === rewardItemId ? { ...item, quantity: item.quantity + 1 } : item
+      );
+    } else {
+      nextInventory = [
+        ...updated.inventory,
+        {
+          id: rewardItemId,
+          name: rewardItemName,
+          category: 'relic',
+          quantity: 1,
+          description: rewardDesc,
+          source: 'local',
+        },
+      ];
+    }
+    updated.inventory = nextInventory;
+  }
+
+  saveProfile(updated);
+  return updated;
+}
+
+export function unlockLocalCosmetic(profile: PlayerProfile, cosmeticId: string): {
+  profile: PlayerProfile;
+  success: boolean;
+  message: string;
+} {
+  const skin = COSMETIC_CATALOG.find((c) => c.id === cosmeticId);
+  if (!skin) {
+    return { profile, success: false, message: 'Cosmetic item not found.' };
+  }
+  if (skin.source === 'onchain') {
+    return {
+      profile,
+      success: false,
+      message: 'This collectible requires live Sui Kiosk purchase configuration.',
+    };
+  }
+  if (profile.unlockedCosmeticIds.includes(cosmeticId)) {
+    const equipped = { ...profile, equippedCosmeticId: cosmeticId };
+    saveProfile(equipped);
+    return { profile: equipped, success: true, message: `${skin.name} equipped.` };
+  }
+  const cost = skin.priceCoins ?? 0;
+  if (profile.coins < cost) {
+    return {
+      profile,
+      success: false,
+      message: `Need ${cost - profile.coins} more Coins to unlock ${skin.name}.`,
+    };
+  }
+  const next: PlayerProfile = {
+    ...profile,
+    coins: profile.coins - cost,
+    unlockedCosmeticIds: [...profile.unlockedCosmeticIds, cosmeticId],
+    equippedCosmeticId: cosmeticId,
+  };
+  saveProfile(next);
+  return { profile: next, success: true, message: `Unlocked and equipped ${skin.name}!` };
+}
+
+export function claimDailyReward(profile: PlayerProfile): {
+  profile: PlayerProfile;
+  claimed: boolean;
+  rewardCoins: number;
+  message: string;
+} {
+  const today = new Date().toISOString().slice(0, 10);
+  if (profile.lastDailyClaimDate === today) {
+    return {
+      profile,
+      claimed: false,
+      rewardCoins: 0,
+      message: 'Daily Explorer Cache already claimed today. Come back tomorrow!',
+    };
+  }
+  const nextDay = (profile.claimedDailyDay % 7) + 1;
+  const rewardCoins = 50 + nextDay * 25;
+  const rewardXp = 25 + nextDay * 10;
+  const updated = addXpAndCoins(
+    {
+      ...profile,
+      claimedDailyDay: nextDay,
+      lastDailyClaimDate: today,
+    },
+    rewardXp,
+    rewardCoins
+  );
+  saveProfile(updated);
+  return {
+    profile: updated,
+    claimed: true,
+    rewardCoins,
+    message: `Day ${nextDay} Explorer Cache claimed: +${rewardCoins} Coins & +${rewardXp} XP!`,
+  };
+}
+
+/**
+ * Non-destructive upgrade: preserves all local coins, XP, inventory, and completed levels
+ * when linking a Guest session to a real Sui Wallet or zkLogin identity.
+ */
+export function upgradeGuestAccount(
+  profile: PlayerProfile,
+  provider: AuthProviderType,
+  address: string | null
+): PlayerProfile {
+  const next: PlayerProfile = {
+    ...profile,
+    authProvider: provider,
+    walletAddress: provider === 'wallet' ? address : profile.walletAddress,
+    zkLoginAddress: provider === 'google' || provider === 'apple' ? address : profile.zkLoginAddress,
+  };
+  saveProfile(next);
+  return next;
+}

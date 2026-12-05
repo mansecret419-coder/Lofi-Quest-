@@ -1,0 +1,235 @@
+import React from 'react';
+import { ArrowLeft, Gift, Map, ShoppingBag, Trophy } from 'lucide-react';
+import { GameMode, PlayerProfile } from '../../types/game';
+import { COSMETIC_CATALOG } from '../../data/cosmetics';
+import { LofiCharacter } from '../common/LofiArtwork';
+import { TopHudBar } from '../common/TopHudBar';
+import { soundFx } from '../../utils/audio';
+
+const STORY_BG = '/src/assets/images/story_day_backdrop_1796431188511.jpg';
+const STORY_CARD_ART = '/src/assets/images/story_card_art_1796431188940.jpg';
+const RESCUE_CARD_ART = '/src/assets/images/rescue_card_art_1796431188508.jpg';
+
+interface ModeSelectScreenProps {
+  profile: PlayerProfile;
+  liveSuiBalance: string | null;
+  onRename: (name: string) => void;
+  onSelectMode: (mode: GameMode) => void;
+  onBackToLobby: () => void;
+  onOpenIslandSelect: () => void;
+  onOpenLeaderboard: () => void;
+  onOpenRewards: () => void;
+  onOpenMarketplace: () => void;
+  onOpenSettings: () => void;
+  onOpenAccountUpgrade: () => void;
+}
+
+export function ModeSelectScreen({
+  profile,
+  liveSuiBalance,
+  onRename,
+  onSelectMode,
+  onBackToLobby,
+  onOpenIslandSelect,
+  onOpenLeaderboard,
+  onOpenRewards,
+  onOpenMarketplace,
+  onOpenSettings,
+  onOpenAccountUpgrade,
+}: ModeSelectScreenProps) {
+  const skin =
+    COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
+
+  return (
+    <div className="relative w-full h-full overflow-hidden flex flex-col justify-between">
+      <img
+        src={STORY_BG}
+        alt=""
+        className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
+      />
+      <div className="absolute inset-0 bg-gradient-to-b from-[#07152b]/45 via-[#07152b]/25 to-[#07152b]/85" />
+
+      <TopHudBar
+        profile={profile}
+        liveSuiBalance={liveSuiBalance}
+        onRename={onRename}
+        onOpenSettings={onOpenSettings}
+        onOpenMarketplace={onOpenMarketplace}
+        onOpenRewards={onOpenRewards}
+        onOpenAccountUpgrade={onOpenAccountUpgrade}
+      />
+
+      {/* Mode Selection Stage */}
+      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto flex items-center justify-center px-3 sm:px-4 md:px-8 py-2 gap-6">
+        {/* Left Lofi + Wooden LOFI QUEST Sign */}
+        <div className="hidden lg:flex flex-col items-center justify-end self-end mb-2 shrink-0">
+          <div className="wood-sign px-4 py-1.5 rounded-xl -rotate-2 mb-1">
+            <span className="font-display font-bold text-sm text-amber-100 text-stroke-dark">
+              LOFI QUEST
+            </span>
+          </div>
+          <LofiCharacter
+            pose="armsFolded"
+            showBackpack={true}
+            scarfColor={skin.scarfColor}
+            scarfAccent={skin.scarfAccent}
+            backpackColor={skin.backpackColor}
+            className="w-48 h-60 drop-shadow-[0_14px_24px_rgba(4,12,26,0.65)]"
+          />
+        </div>
+
+        {/* Center Header + Two Mode Cards */}
+        <div className="flex flex-col items-center w-full max-w-3xl my-auto">
+          <div className="text-center mb-2 md:mb-3">
+            <h1 className="font-display font-bold text-2xl sm:text-3xl md:text-4xl text-white text-stroke-heavy tracking-wide">
+              GAME MODES
+            </h1>
+            <p className="text-xs md:text-sm font-extrabold text-amber-200 text-stroke-dark">
+              Choose your journey, Explorer!
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-6 w-full">
+            {/* STORY MODE CARD */}
+            <div className="relative rounded-2xl border-[3px] border-amber-300 bg-gradient-to-b from-[#133568] to-[#0a1d3d] shadow-[0_16px_34px_rgba(3,10,24,0.75)] overflow-hidden flex flex-col">
+              <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-lg bg-amber-400 border-2 border-[#0b1c36] text-[10px] font-black tracking-wider text-[#0b1c36] shadow">
+                RECOMMENDED
+              </div>
+
+              <div className="h-24 sm:h-28 md:h-44 overflow-hidden relative">
+                <img
+                  src={STORY_CARD_ART}
+                  alt="Frostpeak Valley Castle Portal"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0f2952] via-transparent to-transparent" />
+              </div>
+
+              <div className="p-3 md:p-4 flex flex-col flex-1 justify-between text-center">
+                <div>
+                  <h2 className="font-display font-bold text-xl md:text-2xl text-white text-stroke-dark">
+                    STORY MODE
+                  </h2>
+                  <p className="text-[11px] md:text-xs text-sky-100/85 font-semibold mt-1">
+                    Embark on an epic journey across the islands &amp; unlock the Ancient Crystal.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.click();
+                    onSelectMode('story');
+                  }}
+                  className="gold-cta mt-3 md:mt-4 w-full py-2 md:py-2.5 rounded-xl font-display font-bold text-sm md:text-base text-[#131d33] tracking-wide"
+                >
+                  PLAY NOW
+                </button>
+              </div>
+            </div>
+
+            {/* RESCUE MODE CARD */}
+            <div className="relative rounded-2xl border-[3px] border-violet-400/80 bg-gradient-to-b from-[#211b4b] to-[#0d1430] shadow-[0_16px_34px_rgba(3,10,24,0.75)] overflow-hidden flex flex-col">
+              <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-lg bg-violet-500/90 border border-violet-200/60 text-[10px] font-black tracking-wider text-white shadow">
+                MOONLIT RUINS
+              </div>
+
+              <div className="h-24 sm:h-28 md:h-44 overflow-hidden relative">
+                <img
+                  src={RESCUE_CARD_ART}
+                  alt="Purple night-time ruins and suspension bridge"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#19153c] via-transparent to-transparent" />
+              </div>
+
+              <div className="p-3 md:p-4 flex flex-col flex-1 justify-between text-center">
+                <div>
+                  <h2 className="font-display font-bold text-xl md:text-2xl text-white text-stroke-dark">
+                    RESCUE MODE
+                  </h2>
+                  <p className="text-[11px] md:text-xs text-violet-100/85 font-semibold mt-1">
+                    Save the lost citizens across swaying bridges and earn rewards.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.click();
+                    onSelectMode('rescue');
+                  }}
+                  className="mt-3 md:mt-4 w-full py-2 md:py-2.5 rounded-xl bg-gradient-to-r from-[#2b4d8f] to-[#3b6cc7] hover:from-[#3860ad] hover:to-[#4a7de0] border-2 border-[#0b1c36] font-display font-bold text-sm md:text-base text-white tracking-wide shadow-[0_4px_0_#091429]"
+                >
+                  PLAY NOW
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Navigation Bar */}
+      <footer className="relative z-10 px-3 sm:px-4 md:px-6 pb-2.5 md:pb-3.5 pt-1 flex items-center justify-between gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            soundFx.click();
+            onBackToLobby();
+          }}
+          className="px-4 py-2 rounded-xl bg-[#0b1d3a]/90 border-2 border-sky-400/50 hover:border-cyan-300 text-white font-extrabold text-xs md:text-sm flex items-center gap-1.5 shadow"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          BACK
+        </button>
+
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.click();
+              onOpenIslandSelect();
+            }}
+            className="px-3.5 py-2 rounded-xl bg-[#0b1d3a]/90 border-2 border-sky-400/50 hover:border-cyan-300 text-white font-extrabold text-xs flex items-center gap-1.5"
+          >
+            <Map className="w-4 h-4 text-cyan-300" />
+            ISLAND SELECT
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.click();
+              onOpenLeaderboard();
+            }}
+            className="px-3.5 py-2 rounded-xl bg-[#0b1d3a]/90 border-2 border-sky-400/50 hover:border-cyan-300 text-white font-extrabold text-xs flex items-center gap-1.5"
+          >
+            <Trophy className="w-4 h-4 text-amber-300" />
+            LEADERBOARD
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.click();
+              onOpenRewards();
+            }}
+            className="px-3.5 py-2 rounded-xl bg-[#0b1d3a]/90 border-2 border-sky-400/50 hover:border-cyan-300 text-white font-extrabold text-xs flex items-center gap-1.5"
+          >
+            <Gift className="w-4 h-4 text-emerald-300" />
+            REWARDS
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.click();
+              onOpenMarketplace();
+            }}
+            className="px-3.5 py-2 rounded-xl bg-[#0b1d3a]/90 border-2 border-sky-400/50 hover:border-cyan-300 text-white font-extrabold text-xs flex items-center gap-1.5"
+          >
+            <ShoppingBag className="w-4 h-4 text-sky-300" />
+            MARKETPLACE
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+}

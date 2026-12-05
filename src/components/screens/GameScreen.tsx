@@ -1,0 +1,402 @@
+import React, { useEffect, useRef, useState } from 'react';
+import Phaser from 'phaser';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Hand,
+  LogOut,
+  Pause,
+  Play,
+  RotateCcw,
+  Settings,
+} from 'lucide-react';
+import { COSMETIC_CATALOG } from '../../data/cosmetics';
+import { BasePlatformScene } from '../../game/BasePlatformScene';
+import { RescueScene } from '../../game/RescueScene';
+import { StoryScene } from '../../game/StoryScene';
+import { SceneLaunchData, TouchInputState } from '../../game/types';
+import { HudSnapshot, PlayerProfile, RunResult } from '../../types/game';
+import { LevelConfig } from '../../types/levels';
+import { soundFx } from '../../utils/audio';
+import { GoldCoinIcon, HeartIcon, LofiCharacter, SuiDropletIcon } from '../common/LofiArtwork';
+
+interface GameScreenProps {
+  profile: PlayerProfile;
+  level: LevelConfig;
+  liveSuiBalance: string | null;
+  runAttemptKey: number;
+  onRunComplete: (result: RunResult) => void;
+  onRestart: () => void;
+  onExitToModes: () => void;
+  onOpenSettings: () => void;
+}
+
+export function GameScreen({
+  profile,
+  level,
+  liveSuiBalance,
+  runAttemptKey,
+  onRunComplete,
+  onRestart,
+  onExitToModes,
+  onOpenSettings,
+}: GameScreenProps) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<BasePlatformScene | null>(null);
+  const touchInputRef = useRef<TouchInputState>({
+    left: false,
+    right: false,
+    jump: false,
+    interact: false,
+  });
+
+  const [hud, setHud] = useState<HudSnapshot>({
+    hearts: 3,
+    maxHearts: 3,
+    coins: 0,
+    suiShards: 0,
+    objectiveCount: 0,
+    objectiveTotal: level.objectiveTotal,
+    objectiveLabel: level.objectiveTitle,
+    hintText: null,
+    speechBubble: null,
+    elapsedSec: 0,
+    paused: false,
+  });
+  const [paused, setPaused] = useState(false);
+
+  const skin =
+    COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
+
+  const togglePause = () => {
+    setPaused((prev) => {
+      const next = !prev;
+      sceneRef.current?.setPaused(next);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const container = hostRef.current;
+    if (!container) return;
+
+    touchInputRef.current = { left: false, right: false, jump: false, interact: false };
+    setPaused(false);
+
+    const SceneClass = level.mode === 'story' ? StoryScene : RescueScene;
+
+    const game = new Phaser.Game({
+      type: Phaser.AUTO,
+      parent: container,
+      width: 1280,
+      height: 720,
+      backgroundColor: level.mode === 'story' ? '#60a5fa' : '#1e163b',
+      scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH,
+      },
+      physics: {
+        default: 'arcade',
+        arcade: {
+          gravity: { x: 0, y: 1150 },
+          debug: false,
+        },
+      },
+      scene: [],
+    });
+
+    const launchData: SceneLaunchData = {
+      levelId: level.id,
+      levelName: level.title,
+      mode: level.mode,
+      cosmetic: skin,
+      touchInput: touchInputRef.current,
+      callbacks: {
+        onHudUpdate: (snapshot) => setHud(snapshot),
+        onRunComplete: (result) => onRunComplete(result),
+        onTogglePauseRequest: () => {
+          setPaused((prev) => {
+            const next = !prev;
+            sceneRef.current?.setPaused(next);
+            return next;
+          });
+        },
+      },
+    };
+
+    const sceneKey = level.mode === 'story' ? 'StoryScene' : 'RescueScene';
+    game.events.once('ready', () => {
+      const activeScene = game.scene.add(sceneKey, SceneClass, true, launchData);
+      sceneRef.current = (activeScene || game.scene.getScene(sceneKey)) as BasePlatformScene;
+    });
+
+    return () => {
+      sceneRef.current = null;
+      game.destroy(true);
+    };
+  }, [level.id, level.mode, level.title, runAttemptKey, skin.id]);
+
+  const setTouch = (key: keyof TouchInputState, active: boolean) => {
+    touchInputRef.current[key] = active;
+  };
+
+  const showTouchButtons = profile.settings.showTouchControls !== 'keyboard_only';
+  const xpPct = Math.min(100, Math.round((profile.xp / Math.max(1, profile.xpToNext)) * 100));
+  const activeAddress = profile.walletAddress || profile.zkLoginAddress;
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-[#081529]">
+      {/* Phaser 2D Game Canvas */}
+      <div ref={hostRef} className="w-full h-full" />
+
+      {/* TOP GAMEPLAY HUD */}
+      <div className="absolute inset-x-0 top-0 z-20 flex items-start justify-between px-3 md:px-5 pt-2.5 pointer-events-none">
+        {/* Top-Left Avatar + Level + 3 Red Hearts */}
+        <div className="flex flex-col gap-1.5 pointer-events-auto">
+          <div className="flex items-center gap-2.5 bg-[#0a1c38]/88 border-2 border-sky-400/55 rounded-xl px-2.5 py-1.5 shadow-lg">
+            <LofiCharacter
+              pose={hud.hearts <= 1 ? 'avatarHurt' : 'avatar'}
+              scarfColor={skin.scarfColor}
+              scarfAccent={skin.scarfAccent}
+              className="w-10 h-10 shrink-0"
+            />
+            <div className="min-w-[130px]">
+              <div className="flex items-center justify-between text-xs font-extrabold text-white">
+                <span>{profile.name}</span>
+                <span className="text-amber-300 font-mono-num">Lv. {profile.level}</span>
+              </div>
+              <div className="mt-1 h-2 rounded-full bg-slate-900 border border-sky-300/40 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-cyan-400 to-sky-300"
+                  style={{ width: `${xpPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-[#0a1c38]/85 border border-sky-400/40 w-fit shadow">
+            {Array.from({ length: hud.maxHearts }).map((_, idx) => (
+              <HeartIcon key={idx} filled={idx < hud.hearts} className="w-5 h-5" />
+            ))}
+          </div>
+        </div>
+
+        {/* Top-Center Quest & Objective Banner */}
+        <div className="flex flex-col items-center gap-1 max-w-md mx-2">
+          <div
+            className={`px-4 py-1 rounded-xl border-2 shadow-lg flex items-center gap-2 ${
+              level.mode === 'story'
+                ? 'bg-[#0b1f3f]/92 border-amber-300/80'
+                : 'bg-[#1f1745]/92 border-violet-300/80'
+            }`}
+          >
+            <span className="w-5 h-5 rounded-full bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center shrink-0">
+              !
+            </span>
+            <span className="font-display font-bold text-xs md:text-sm text-white tracking-wide">
+              {level.mode === 'story' ? 'STORY MODE' : 'RESCUE MODE'} &gt;{' '}
+              <span className="text-cyan-200">{level.title}</span>
+            </span>
+          </div>
+
+          <div className="px-3.5 py-1 rounded-lg bg-[#091830]/85 border border-sky-300/45 text-[11px] md:text-xs font-extrabold text-amber-200 font-mono-num shadow">
+            {level.mode === 'story' ? 'Main Quest' : 'Mission Objective'}: {hud.objectiveLabel} (
+            {hud.objectiveCount} / {hud.objectiveTotal})
+          </div>
+        </div>
+
+        {/* Top-Right Currencies + Pause Button */}
+        <div className="flex items-center gap-2 pointer-events-auto">
+          <div className="hidden sm:flex items-center gap-1.5 bg-[#0a1c38]/88 border-2 border-sky-400/55 rounded-xl px-2.5 py-1 shadow">
+            <SuiDropletIcon className="w-4 h-5" />
+            <span className="font-mono-num font-bold text-xs text-white">
+              {activeAddress ? (liveSuiBalance ?? '0') : '0'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-[#0a1c38]/88 border-2 border-amber-400/60 rounded-xl px-2.5 py-1 shadow">
+            <GoldCoinIcon className="w-5 h-5" />
+            <span className="font-mono-num font-bold text-xs md:text-sm text-white">
+              {profile.coins + hud.coins}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              soundFx.click();
+              togglePause();
+            }}
+            aria-label={paused ? 'Resume game' : 'Pause game'}
+            className="w-10 h-10 rounded-xl bg-[#0a1c38]/92 border-2 border-sky-400/60 hover:border-cyan-300 text-white flex items-center justify-center shadow-lg"
+          >
+            {paused ? <Play className="w-5 h-5" /> : <Pause className="w-5 h-5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Rescue Mode Speech Bubble / Gameplay Hint */}
+      <div className="absolute inset-x-0 bottom-20 z-20 flex flex-col items-center gap-2 px-4 pointer-events-none">
+        {hud.speechBubble && (
+          <div className="max-w-sm rounded-2xl bg-white text-slate-950 border-[3px] border-[#0b1c36] px-4 py-2 shadow-xl">
+            <div className="text-[10px] font-black uppercase tracking-wider text-sky-700">
+              {hud.speechBubble.speaker}
+            </div>
+            <div className="text-xs md:text-sm font-extrabold leading-snug">
+              &ldquo;{hud.speechBubble.text}&rdquo;
+            </div>
+          </div>
+        )}
+
+        {hud.hintText && (
+          <div className="px-4 py-1.5 rounded-full bg-[#091830]/90 border border-cyan-300/55 text-xs font-bold text-cyan-100 shadow-lg text-center">
+            {hud.hintText}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Controls Overlay */}
+      {showTouchButtons && (
+        <div className="absolute inset-x-0 bottom-3 z-20 flex items-end justify-between px-4 md:px-6 pointer-events-none">
+          {/* Bottom-Left Directional Buttons */}
+          <div className="flex items-center gap-3 pointer-events-auto">
+            <button
+              type="button"
+              aria-label="Move Left"
+              onPointerDown={(e) => {
+                e.currentTarget.blur();
+                setTouch('left', true);
+              }}
+              onPointerUp={() => setTouch('left', false)}
+              onPointerLeave={() => setTouch('left', false)}
+              onPointerCancel={() => setTouch('left', false)}
+              className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-[#0b1f3f]/80 active:bg-cyan-500/70 border-2 border-sky-300/70 text-white flex items-center justify-center shadow-lg backdrop-blur-sm"
+            >
+              <ArrowLeft className="w-6 h-6 stroke-[2.75]" />
+            </button>
+            <button
+              type="button"
+              aria-label="Move Right"
+              onPointerDown={(e) => {
+                e.currentTarget.blur();
+                setTouch('right', true);
+              }}
+              onPointerUp={() => setTouch('right', false)}
+              onPointerLeave={() => setTouch('right', false)}
+              onPointerCancel={() => setTouch('right', false)}
+              className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-[#0b1f3f]/80 active:bg-cyan-500/70 border-2 border-sky-300/70 text-white flex items-center justify-center shadow-lg backdrop-blur-sm"
+            >
+              <ArrowRight className="w-6 h-6 stroke-[2.75]" />
+            </button>
+          </div>
+
+          <div className="hidden md:block px-3 py-1 rounded-full bg-[#091830]/75 border border-sky-400/30 text-[11px] font-bold text-sky-200/85">
+            Move: A / D or Arrows &bull; Jump: Space / W &bull; Action: E / USE &bull; Pause: P
+          </div>
+
+          {/* Bottom-Right Action (USE) + Jump Buttons */}
+          <div className="flex items-center gap-3 pointer-events-auto">
+            <button
+              type="button"
+              aria-label="Interact or Action"
+              onPointerDown={(e) => {
+                e.currentTarget.blur();
+                setTouch('interact', true);
+              }}
+              onPointerUp={() => setTouch('interact', false)}
+              onPointerLeave={() => setTouch('interact', false)}
+              onPointerCancel={() => setTouch('interact', false)}
+              className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-amber-500/90 active:bg-amber-400 border-2 border-[#0b1c36] text-slate-950 flex flex-col items-center justify-center shadow-lg"
+            >
+              <Hand className="w-5 h-5 stroke-[2.5]" />
+              <span className="text-[9px] font-black leading-none mt-0.5">USE</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Jump"
+              onPointerDown={(e) => {
+                e.currentTarget.blur();
+                setTouch('jump', true);
+              }}
+              onPointerUp={() => setTouch('jump', false)}
+              onPointerLeave={() => setTouch('jump', false)}
+              onPointerCancel={() => setTouch('jump', false)}
+              className="w-14 h-14 md:w-15 md:h-15 rounded-2xl bg-cyan-400/90 active:bg-cyan-300 border-2 border-[#0b1c36] text-slate-950 flex flex-col items-center justify-center shadow-lg"
+            >
+              <ArrowUp className="w-6 h-6 stroke-[2.75]" />
+              <span className="text-[9px] font-black leading-none">JUMP</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Pause Modal Overlay */}
+      {paused && (
+        <div className="fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="navy-panel rounded-2xl max-w-sm w-full p-6 flex flex-col gap-3 text-center">
+            <h2 className="font-display font-bold text-3xl text-white text-stroke-dark">
+              PAUSED
+            </h2>
+            <p className="text-xs text-sky-200/80 font-semibold">
+              {level.islandName} &mdash; {level.title}
+            </p>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                soundFx.click();
+                togglePause();
+              }}
+              className="gold-cta py-2.5 rounded-xl font-display font-bold text-base text-slate-950 flex items-center justify-center gap-2 mt-1"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              Resume Quest
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                soundFx.click();
+                onRestart();
+              }}
+              className="py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border-2 border-sky-400/50 text-white font-extrabold text-sm flex items-center justify-center gap-2"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Restart Level
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                soundFx.click();
+                onOpenSettings();
+              }}
+              className="py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-sky-400/35 text-sky-100 font-bold text-sm flex items-center justify-center gap-2"
+            >
+              <Settings className="w-4 h-4" />
+              Settings
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                soundFx.click();
+                onExitToModes();
+              }}
+              className="py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-100 font-bold text-sm flex items-center justify-center gap-2"
+            >
+              <LogOut className="w-4 h-4" />
+              Return to Mode Select
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
