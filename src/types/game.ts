@@ -1,4 +1,12 @@
-export type ScreenId = 'loading' | 'login' | 'lobby' | 'modeSelect' | 'worldMap' | 'gameplay';
+export type ScreenId =
+  | 'loading'
+  | 'login'
+  | 'lobby'
+  | 'modeSelect'
+  | 'frostpeakRescueEntry'
+  | 'frostpeakFieldKit'
+  | 'worldMap'
+  | 'gameplay';
 
 export type GameMode = 'story' | 'rescue';
 
@@ -68,6 +76,13 @@ export interface RunResult {
   objectiveTotal: number;
   durationSec: number;
   heartsRemaining: number;
+}
+
+export interface RunSyncStatus {
+  state: 'idle' | 'syncing' | 'synced' | 'error';
+  coinsGranted?: number;
+  xpGranted?: number;
+  message?: string;
 }
 
 export interface LeaderboardEntry {

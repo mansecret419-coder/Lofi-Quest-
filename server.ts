@@ -4,6 +4,10 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { assertSessionConfig } from './server/rescue/auth';
+import { FileRescueStorageRepository } from './server/rescue/fileRepository';
+import { RescueService } from './server/rescue/rescueService';
+import { createRescueRouter } from './server/rescue/routes';
 
 dotenv.config();
 
@@ -142,6 +146,7 @@ function sanitizeName(value: unknown): string {
 }
 
 async function startServer() {
+  assertSessionConfig();
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '64kb' }));
@@ -150,12 +155,20 @@ async function startServer() {
   app.use((req, res, next) => {
     if (allowedOrigin && req.headers.origin === allowedOrigin) {
       res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
       res.setHeader('Vary', 'Origin');
     }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
+
+  // Temporary Phase 2 Express file-backed repository (development only; behind clean interface)
+  const rescueRepo = new FileRescueStorageRepository();
+  const rescueService = new RescueService(rescueRepo);
+  app.use('/api', createRescueRouter(rescueService));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'lofi-quest', timestamp: new Date().toISOString() });

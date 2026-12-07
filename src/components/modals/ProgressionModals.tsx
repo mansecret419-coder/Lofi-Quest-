@@ -16,8 +16,9 @@ import {
 import { COSMETIC_CATALOG } from '../../data/cosmetics';
 import { ISLANDS } from '../../data/levels';
 import { getNextLevelAfter, isLevelUnlocked } from '../../services/storage/gameSave';
-import { PlayerProfile, RunResult } from '../../types/game';
+import { PlayerProfile, RunResult, RunSyncStatus } from '../../types/game';
 import { LevelConfig } from '../../types/levels';
+import { RescueEventStatus, RescueExpeditionState } from '../../types/rescue';
 import { GoldCoinIcon, HeartIcon, LofiCharacter } from '../common/LofiArtwork';
 import { soundFx } from '../../utils/audio';
 import { LofiPoseKey } from '../../utils/lofiSprites';
@@ -28,6 +29,8 @@ import { LofiPoseKey } from '../../utils/lofiSprites';
 interface ResultsModalProps {
   result: RunResult;
   profile: PlayerProfile;
+  runSyncStatus?: RunSyncStatus;
+  onRetrySync?: () => void;
   onRetry: () => void;
   onNextLevel?: (level: LevelConfig) => void;
   onSwitchMode: () => void;
@@ -38,6 +41,8 @@ interface ResultsModalProps {
 export function ResultsModal({
   result,
   profile,
+  runSyncStatus,
+  onRetrySync,
   onRetry,
   onNextLevel,
   onSwitchMode,
@@ -120,14 +125,37 @@ export function ResultsModal({
             </div>
           </div>
           <div className="rounded-xl bg-[#071326] border border-amber-400/40 p-3">
-            <div className="text-[10px] font-bold text-amber-300 uppercase">Coins Earned</div>
+            <div className="text-[10px] font-bold text-amber-300 uppercase">
+              {runSyncStatus?.state === 'error'
+                ? 'Coins (Not Saved)'
+                : runSyncStatus?.state === 'syncing'
+                ? 'Coins (Syncing...)'
+                : 'Coins Credited'}
+            </div>
             <div className="font-mono-num font-black text-lg text-amber-300 flex items-center gap-1.5">
-              <GoldCoinIcon className="w-4 h-4" />+{result.coinsEarned}
+              <GoldCoinIcon className="w-4 h-4" />
+              {runSyncStatus?.state === 'error'
+                ? '+0 Saved'
+                : runSyncStatus?.state === 'syncing'
+                ? '...'
+                : `+${runSyncStatus?.coinsGranted ?? result.coinsEarned}`}
             </div>
           </div>
           <div className="rounded-xl bg-[#071326] border border-cyan-400/35 p-3">
-            <div className="text-[10px] font-bold text-cyan-300 uppercase">XP Gained</div>
-            <div className="font-mono-num font-black text-lg text-cyan-200">+{result.xpEarned} XP</div>
+            <div className="text-[10px] font-bold text-cyan-300 uppercase">
+              {runSyncStatus?.state === 'error'
+                ? 'XP (Not Saved)'
+                : runSyncStatus?.state === 'syncing'
+                ? 'XP (Syncing...)'
+                : 'XP Credited'}
+            </div>
+            <div className="font-mono-num font-black text-lg text-cyan-200">
+              {runSyncStatus?.state === 'error'
+                ? '+0 Saved'
+                : runSyncStatus?.state === 'syncing'
+                ? '...'
+                : `+${runSyncStatus?.xpGranted ?? result.xpEarned} XP`}
+            </div>
           </div>
           <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3">
             <div className="text-[10px] font-bold text-sky-300 uppercase flex items-center gap-1">
@@ -143,6 +171,35 @@ export function ResultsModal({
             </div>
           </div>
         </div>
+
+        {runSyncStatus?.state === 'syncing' && (
+          <div className="rounded-xl bg-sky-500/15 border border-cyan-300/40 px-3 py-2 text-xs font-bold text-cyan-100">
+            Validating and saving run rewards to the server ledger...
+          </div>
+        )}
+
+        {runSyncStatus?.state === 'error' && (
+          <div className="rounded-xl bg-rose-500/15 border border-rose-400/50 px-3 py-2.5 text-left flex flex-col gap-2">
+            <div className="text-xs font-extrabold text-rose-200">
+              Server reward sync failed — Coins &amp; stage rewards were NOT credited.
+            </div>
+            <div className="text-[11px] text-rose-100/85">
+              {runSyncStatus.message || 'Unable to reach server economy endpoint.'}
+            </div>
+            {onRetrySync && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.click();
+                  onRetrySync();
+                }}
+                className="self-start px-3 py-1 rounded-lg bg-rose-400 hover:bg-rose-300 text-slate-950 font-black text-[11px]"
+              >
+                Retry Server Sync
+              </button>
+            )}
+          </div>
+        )}
 
         {result.won && (
           <div className="flex flex-col gap-1.5">
@@ -440,16 +497,23 @@ export function InventoryModal({ profile, onClose }: { profile: PlayerProfile; o
 export function RewardsEventsModal({
   profile,
   initialTab = 'daily',
+  rescueEvent,
+  rescueState,
+  onOpenFrostpeakRescue,
   onClaimDaily,
   onClose,
 }: {
   profile: PlayerProfile;
   initialTab?: 'daily' | 'events';
-  onClaimDaily: () => { claimed: boolean; message: string };
+  rescueEvent?: RescueEventStatus | null;
+  rescueState?: RescueExpeditionState | null;
+  onOpenFrostpeakRescue?: () => void;
+  onClaimDaily: () => Promise<{ claimed: boolean; message: string }> | { claimed: boolean; message: string };
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<'daily' | 'events'>(initialTab);
   const [notice, setNotice] = useState<string | null>(null);
+  const [claiming, setClaiming] = useState(false);
   const today = new Date().toISOString().slice(0, 10);
   const alreadyClaimed = profile.lastDailyClaimDate === today;
 
@@ -524,19 +588,62 @@ export function RewardsEventsModal({
 
             <button
               type="button"
-              disabled={alreadyClaimed}
-              onClick={() => {
+              disabled={alreadyClaimed || claiming}
+              onClick={async () => {
                 soundFx.coin();
-                const res = onClaimDaily();
-                setNotice(res.message);
+                setClaiming(true);
+                try {
+                  const res = await onClaimDaily();
+                  setNotice(res.message);
+                } finally {
+                  setClaiming(false);
+                }
               }}
               className="gold-cta disabled:opacity-55 py-2.5 rounded-xl font-display font-bold text-base text-slate-950"
             >
-              {alreadyClaimed ? 'Already Claimed Today' : 'Claim Daily Explorer Cache'}
+              {alreadyClaimed
+                ? 'Already Claimed Today'
+                : claiming
+                ? 'Claiming...'
+                : 'Claim Daily Explorer Cache'}
             </button>
           </div>
         ) : (
           <div className="flex flex-col gap-2.5">
+            <div className="rounded-xl bg-[#091c38] border border-cyan-300/60 p-3.5 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display font-bold text-base text-white">
+                  Frostpeak Blizzard Rescue (5-Day Event)
+                </span>
+                <span
+                  className={`text-[10px] font-black px-2 py-0.5 rounded ${
+                    rescueEvent?.active
+                      ? 'bg-emerald-400/20 text-emerald-200'
+                      : 'bg-rose-400/20 text-rose-200'
+                  }`}
+                >
+                  {rescueEvent ? (rescueEvent.active ? 'OPEN' : 'CLOSED') : 'SYNCING'}
+                </span>
+              </div>
+              <p className="text-xs text-sky-200/85">
+                Spend 200 Gameplay Coins for 3 Rescue Attempts across 5 connected Frostpeak zones and meet The Village Elder.
+                {rescueState ? ` Remaining Attempts: ${rescueState.rescueAttempts}/3.` : ''}
+              </p>
+              {onOpenFrostpeakRescue && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.click();
+                    onClose();
+                    onOpenFrostpeakRescue();
+                  }}
+                  className="gold-cta self-start px-3.5 py-1.5 rounded-lg font-display font-bold text-xs text-slate-950"
+                >
+                  Open Frostpeak Rescue
+                </button>
+              )}
+            </div>
+
             <div className="rounded-xl bg-[#071326] border border-cyan-400/40 p-3.5">
               <div className="flex items-center justify-between">
                 <span className="font-display font-bold text-base text-white">
@@ -580,10 +687,13 @@ export function CustomizeModal({
   onClose,
 }: {
   profile: PlayerProfile;
-  onSelectOrUnlockSkin: (skinId: string) => { success: boolean; message: string };
+  onSelectOrUnlockSkin: (
+    skinId: string
+  ) => Promise<{ success: boolean; message: string }> | { success: boolean; message: string };
   onClose: () => void;
 }) {
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [busySkinId, setBusySkinId] = useState<string | null>(null);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -632,10 +742,16 @@ export function CustomizeModal({
                   </p>
                   <button
                     type="button"
-                    onClick={() => {
+                    disabled={busySkinId !== null}
+                    onClick={async () => {
                       soundFx.click();
-                      const res = onSelectOrUnlockSkin(skin.id);
-                      setFeedback(res.message);
+                      setBusySkinId(skin.id);
+                      try {
+                        const res = await onSelectOrUnlockSkin(skin.id);
+                        setFeedback(res.message);
+                      } finally {
+                        setBusySkinId(null);
+                      }
                     }}
                     className={`mt-2 px-3 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 ${
                       equipped

@@ -21,6 +21,7 @@ import { beginZkLoginOAuth } from '../../services/sui/zklogin';
 import { uploadSaveToWalrus } from '../../services/storage/walrus';
 import { LeaderboardEntry, PlayerProfile, PlayerSettings } from '../../types/game';
 import { ConfigStatusResponse, KioskListingItem } from '../../types/sui';
+import type { WalletBindOutcome, WalletSwitchPrompt } from '../../App';
 import { GoldCoinIcon, SuiDropletIcon } from '../common/LofiArtwork';
 import { soundFx } from '../../utils/audio';
 
@@ -34,7 +35,9 @@ export function MarketplaceModal({
   onClose,
 }: {
   profile: PlayerProfile;
-  onUnlockLocalCosmetic: (skinId: string) => { success: boolean; message: string };
+  onUnlockLocalCosmetic: (
+    skinId: string
+  ) => Promise<{ success: boolean; message: string }> | { success: boolean; message: string };
   onOpenSetupDiagnostics: () => void;
   onClose: () => void;
 }) {
@@ -43,6 +46,7 @@ export function MarketplaceModal({
   const [listings, setListings] = useState<KioskListingItem[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unlockingId, setUnlockingId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -112,12 +116,18 @@ export function MarketplaceModal({
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
+                      disabled={unlockingId !== null}
+                      onClick={async () => {
                         soundFx.click();
-                        const res = onUnlockLocalCosmetic(skin.id);
-                        setNotice(res.message);
+                        setUnlockingId(skin.id);
+                        try {
+                          const res = await onUnlockLocalCosmetic(skin.id);
+                          setNotice(res.message);
+                        } finally {
+                          setUnlockingId(null);
+                        }
                       }}
-                      className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs"
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 font-black text-xs"
                     >
                       {equipped ? 'EQUIPPED' : owned ? 'EQUIP' : `${skin.priceCoins} COINS`}
                     </button>
@@ -499,22 +509,62 @@ export function SettingsModal({
 export function AccountLinkModal({
   profile,
   onUpgradeToWallet,
+  onConfirmWalletSwitch,
   onClose,
 }: {
   profile: PlayerProfile;
-  onUpgradeToWallet: (address: string) => void;
+  onUpgradeToWallet: (address: string) => Promise<WalletBindOutcome>;
+  onConfirmWalletSwitch: (switchToken: string) => Promise<WalletBindOutcome>;
   onClose: () => void;
 }) {
   const connection = useWalletConnection();
   const dAppKit = useDAppKit();
   const [connectOpen, setConnectOpen] = useState(false);
+  const [signing, setSigning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<WalletSwitchPrompt | null>(null);
 
-  const handleLinkWallet = () => {
+  const verifyAndBind = async (address: string) => {
+    setSigning(true);
+    setPendingSwitch(null);
+    setMessage('Requesting wallet signature to verify ownership...');
+    try {
+      const outcome = await onUpgradeToWallet(address);
+      if (outcome.requiresConfirmation && outcome.switchPrompt) {
+        setPendingSwitch(outcome.switchPrompt);
+        setMessage(null);
+        return;
+      }
+      if (!outcome.ok) {
+        setMessage(outcome.message || 'Wallet verification did not complete.');
+        return;
+      }
+      onClose();
+    } finally {
+      setSigning(false);
+    }
+  };
+
+  const handleConfirmSwitch = async () => {
+    if (!pendingSwitch) return;
+    setSigning(true);
+    try {
+      const outcome = await onConfirmWalletSwitch(pendingSwitch.switchToken);
+      if (outcome.ok) {
+        setPendingSwitch(null);
+        onClose();
+      } else {
+        setMessage(outcome.message || 'Could not switch to existing wallet account.');
+      }
+    } finally {
+      setSigning(false);
+    }
+  };
+
+  const handleLinkWallet = async () => {
     soundFx.click();
     if (connection.isConnected && connection.account?.address) {
-      onUpgradeToWallet(connection.account.address);
-      onClose();
+      await verifyAndBind(connection.account.address);
       return;
     }
     setConnectOpen(true);
@@ -536,18 +586,65 @@ export function AccountLinkModal({
         </div>
 
         <p className="text-xs text-sky-200/85 leading-relaxed">
-          Linking a Sui Wallet or zkLogin identity preserves all your local XP (Lv. {profile.level}),{' '}
-          <span className="font-mono-num font-bold text-amber-300">{profile.coins} Coins</span>, relics, and unlocked stages.
+          Upgrading an unused Sui Wallet keeps your current Guest Lv. {profile.level},{' '}
+          <span className="font-mono-num font-bold text-amber-300">{profile.coins} Coins</span>, and Rescue progress. If the wallet already owns a saved account, you will be asked before switching (balances never merge).
         </p>
+
+        {pendingSwitch && (
+          <div className="rounded-xl bg-amber-500/15 border border-amber-300/60 p-3 flex flex-col gap-2 text-xs text-amber-100">
+            <div className="font-extrabold text-amber-200">
+              Wallet Already Linked to an Existing Account
+            </div>
+            <p className="text-[11px] leading-snug">{pendingSwitch.message}</p>
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="rounded-lg bg-[#071326] border border-sky-400/35 p-2">
+                <div className="font-black text-sky-200">Current Guest</div>
+                <div>Lv. {pendingSwitch.guestSummary.level} &bull; {pendingSwitch.guestSummary.coins} Coins</div>
+                <div>{pendingSwitch.guestSummary.completedStages} stages cleared</div>
+              </div>
+              <div className="rounded-lg bg-[#071326] border border-cyan-400/45 p-2">
+                <div className="font-black text-cyan-200">
+                  Wallet ({formatShortAddress(pendingSwitch.walletAddress)})
+                </div>
+                <div>Lv. {pendingSwitch.existingWalletSummary.level} &bull; {pendingSwitch.existingWalletSummary.coins} Coins</div>
+                <div>{pendingSwitch.existingWalletSummary.completedStages} stages cleared</div>
+              </div>
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                disabled={signing}
+                onClick={() => {
+                  setPendingSwitch(null);
+                  setMessage('Kept current Guest account.');
+                }}
+                className="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-100 font-bold text-xs"
+              >
+                Cancel (Stay Guest)
+              </button>
+              <button
+                type="button"
+                disabled={signing}
+                onClick={handleConfirmSwitch}
+                className="flex-1 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs"
+              >
+                Switch to Wallet Account
+              </button>
+            </div>
+          </div>
+        )}
 
         <button
           type="button"
+          disabled={signing}
           onClick={handleLinkWallet}
-          className="w-full py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-sm flex items-center justify-center gap-2"
+          className="w-full py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:opacity-60 text-slate-950 font-black text-sm flex items-center justify-center gap-2"
         >
           <Wallet className="w-4 h-4" />
-          {connection.isConnected && connection.account
-            ? `Bind Wallet (${formatShortAddress(connection.account.address)})`
+          {signing
+            ? 'Signing Wallet Challenge...'
+            : connection.isConnected && connection.account
+            ? `Verify & Bind Wallet (${formatShortAddress(connection.account.address)})`
             : 'Connect Sui Wallet'}
         </button>
 
@@ -560,7 +657,7 @@ export function AccountLinkModal({
             }}
             className="py-2 px-3 rounded-xl bg-white text-slate-950 font-extrabold text-xs"
           >
-            Link Google zkLogin
+            Google zkLogin (Preview)
           </button>
           <button
             type="button"
@@ -570,9 +667,13 @@ export function AccountLinkModal({
             }}
             className="py-2 px-3 rounded-xl bg-slate-900 border border-sky-400/40 text-white font-extrabold text-xs"
           >
-            Link Apple zkLogin
+            Apple zkLogin (Preview)
           </button>
         </div>
+
+        <p className="text-[11px] text-amber-200/85 leading-snug">
+          Note: zkLogin server-side JWT &amp; ZK proof verification is incomplete. Only Guest sessions and signed Sui Wallets authenticate server Coin and Rescue records.
+        </p>
 
         {connection.isConnected && (
           <button
@@ -596,9 +697,8 @@ export function AccountLinkModal({
         <SuiWalletPickerModal
           open={connectOpen}
           onClose={() => setConnectOpen(false)}
-          onConnected={(addr) => {
-            onUpgradeToWallet(addr);
-            onClose();
+          onConnected={async (addr) => {
+            await verifyAndBind(addr);
           }}
         />
       </div>
@@ -624,11 +724,11 @@ export function SuiDiagnosticsModal({
           detail: `Connected target: ${configStatus.network.toUpperCase()} via SuiGrpcClient`,
         },
         {
-          label: 'zkLogin (Google / Apple OAuth)',
-          ready: configStatus.zkLogin.ready,
+          label: 'zkLogin (Client Preview Only — Server Auth Incomplete)',
+          ready: false,
           detail: configStatus.zkLogin.ready
-            ? 'OAuth Client + Prover/Salt configured'
-            : `Missing: ${configStatus.zkLogin.missing.join(', ')}`,
+            ? 'Client OAuth/Prover env detected, but server-side zkLogin JWT & ZK proof verification is not implemented yet.'
+            : `Server auth incomplete; client missing: ${configStatus.zkLogin.missing.join(', ')}`,
         },
         {
           label: 'Sui Kiosk & TransferPolicy',

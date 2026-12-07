@@ -2,6 +2,7 @@ import { COSMETIC_CATALOG } from '../../data/cosmetics';
 import { ALL_LEVELS, STORY_PRIMARY_LEVEL } from '../../data/levels';
 import { AuthProviderType, InventoryItem, PlayerProfile, PlayerSettings, RunResult } from '../../types/game';
 import { LevelConfig } from '../../types/levels';
+import { PlayerServerSnapshot } from '../../types/rescue';
 
 const STORAGE_KEY = 'lofi_quest_save_v1';
 
@@ -98,25 +99,46 @@ export function loadProfile(): PlayerProfile {
     if (!raw) return createDefaultProfile();
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
     const defaults = createDefaultProfile();
-    const completedLevelIds = Array.isArray(parsed.completedLevelIds) ? parsed.completedLevelIds : [];
+    // Preserve local audio/control settings and display name only;
+    // authoritative coins, levels, and progression are hydrated from the server ledger.
     return {
       ...defaults,
-      ...parsed,
+      name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim().slice(0, 20) : defaults.name,
       settings: {
         ...DEFAULT_SETTINGS,
         ...(parsed.settings || {}),
       },
-      unlockedCosmeticIds:
-        Array.isArray(parsed.unlockedCosmeticIds) && parsed.unlockedCosmeticIds.length > 0
-          ? parsed.unlockedCosmeticIds
-          : defaults.unlockedCosmeticIds,
-      completedLevelIds,
-      unlockedLevelIds: computeUnlockedLevelIds(completedLevelIds),
-      inventory: Array.isArray(parsed.inventory) && parsed.inventory.length > 0 ? parsed.inventory : defaults.inventory,
     };
   } catch {
     return createDefaultProfile();
   }
+}
+
+export function mergeServerSnapshotIntoProfile(
+  current: PlayerProfile,
+  server: PlayerServerSnapshot
+): PlayerProfile {
+  const merged: PlayerProfile = {
+    ...current,
+    name: server.name,
+    level: server.level,
+    xp: server.xp,
+    xpToNext: server.xpToNext,
+    coins: server.coins,
+    suiShardsCollected: server.suiShardsCollected,
+    authProvider: server.authProvider,
+    walletAddress: server.walletAddress,
+    zkLoginAddress: server.zkLoginAddress,
+    equippedCosmeticId: server.equippedCosmeticId,
+    unlockedCosmeticIds: [...server.unlockedCosmeticIds],
+    unlockedLevelIds: [...server.unlockedLevelIds],
+    completedLevelIds: [...server.completedLevelIds],
+    inventory: server.inventory.map((i) => ({ ...i })),
+    claimedDailyDay: server.claimedDailyDay,
+    lastDailyClaimDate: server.lastDailyClaimDate,
+  };
+  saveProfile(merged);
+  return merged;
 }
 
 export function saveProfile(profile: PlayerProfile): void {
