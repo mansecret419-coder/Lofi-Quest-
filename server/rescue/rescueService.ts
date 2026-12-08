@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { verifyPersonalMessageSignature } from '@mysten/sui/verify';
 import { COSMETIC_CATALOG } from '../../src/data/cosmetics';
+import { REQUIRED_RESCUED_NPC_IDS } from '../../src/data/frostpeakExpedition';
 import { ALL_LEVELS, getLevelById } from '../../src/data/levels';
 import { AuthProviderType, InventoryItem } from '../../src/types/game';
 import {
@@ -1266,21 +1267,6 @@ export class RescueService {
           ? patch.currentArea
           : cur.rescue.currentArea;
 
-      // Completed & unlocked areas are monotonic so cleared missions are never lost.
-      const nextCompletedSet = new Set<RescueAreaId>(cur.rescue.completedAreas);
-      if (Array.isArray(patch.completedAreas)) {
-        for (const area of patch.completedAreas) {
-          if (RESCUE_AREA_ORDER.includes(area)) nextCompletedSet.add(area);
-        }
-      }
-
-      const nextUnlockedSet = new Set<RescueAreaId>(cur.rescue.unlockedAreas);
-      if (Array.isArray(patch.unlockedAreas)) {
-        for (const area of patch.unlockedAreas) {
-          if (RESCUE_AREA_ORDER.includes(area)) nextUnlockedSet.add(area);
-        }
-      }
-
       // Confirmed shelter arrivals are monotonic; awaitingShelterNpcIds tracks only transient un-sheltered villagers.
       const nextShelter = Array.isArray(patch.shelterArrivedNpcIds)
         ? Array.from(
@@ -1302,6 +1288,32 @@ export class RescueService {
           )
         : (cur.rescue.awaitingShelterNpcIds || []).filter((id) => !shelterSet.has(id));
 
+      // Completed & unlocked areas are monotonic so cleared missions are never lost.
+      const nextCompletedSet = new Set<RescueAreaId>(cur.rescue.completedAreas);
+      if (Array.isArray(patch.completedAreas)) {
+        for (const area of patch.completedAreas) {
+          if (
+            area === 'final_escape' &&
+            !cur.rescue.completedAreas.includes('final_escape') &&
+            !REQUIRED_RESCUED_NPC_IDS.every((npcId) => shelterSet.has(npcId))
+          ) {
+            throw createStorageError(
+              'All required villagers must reach confirmed shelter before completing Final Escape.',
+              400,
+              'FINAL_ESCAPE_REQUIREMENTS_UNMET'
+            );
+          }
+          if (RESCUE_AREA_ORDER.includes(area)) nextCompletedSet.add(area);
+        }
+      }
+
+      const nextUnlockedSet = new Set<RescueAreaId>(cur.rescue.unlockedAreas);
+      if (Array.isArray(patch.unlockedAreas)) {
+        for (const area of patch.unlockedAreas) {
+          if (RESCUE_AREA_ORDER.includes(area)) nextUnlockedSet.add(area);
+        }
+      }
+
       const nextPuzzles: Record<string, Record<string, unknown>> = (() => {
         if (!patch.puzzleStates || typeof patch.puzzleStates !== 'object' || Array.isArray(patch.puzzleStates)) {
           return cur.rescue.puzzleStates;
@@ -1316,7 +1328,35 @@ export class RescueService {
           if (JSON.stringify(v).length > 8192) {
             throw createStorageError('Puzzle state entry too large.', 400, 'PUZZLE_STATE_TOO_LARGE');
           }
-          merged[safeKey] = v;
+          if (safeKey === '_obstacles') {
+            const prevObs = (cur.rescue.puzzleStates._obstacles || {}) as Record<string, unknown>;
+            const prevIds = Array.isArray(prevObs.resolvedIds) ? prevObs.resolvedIds.filter((x): x is string => typeof x === 'string') : [];
+            const nextIds = Array.isArray(v.resolvedIds) ? v.resolvedIds.filter((x): x is string => typeof x === 'string') : [];
+            const prevByItem =
+              prevObs.resolvedByItem && typeof prevObs.resolvedByItem === 'object' && !Array.isArray(prevObs.resolvedByItem)
+                ? (prevObs.resolvedByItem as Record<string, unknown>)
+                : {};
+            const nextByItem =
+              v.resolvedByItem && typeof v.resolvedByItem === 'object' && !Array.isArray(v.resolvedByItem)
+                ? (v.resolvedByItem as Record<string, unknown>)
+                : {};
+            merged._obstacles = {
+              resolvedIds: Array.from(new Set([...prevIds, ...nextIds])),
+              resolvedByItem: { ...prevByItem, ...nextByItem },
+            };
+          } else if (safeKey === '_expedition') {
+            const prevExp = (cur.rescue.puzzleStates._expedition || {}) as Record<string, unknown>;
+            const prevSnares = Array.isArray(prevExp.resolvedSnares) ? prevExp.resolvedSnares.filter((x): x is string => typeof x === 'string') : [];
+            const nextSnares = Array.isArray(v.resolvedSnares) ? v.resolvedSnares.filter((x): x is string => typeof x === 'string') : [];
+            const prevPickups = Array.isArray(prevExp.collectedPickups) ? prevExp.collectedPickups.filter((x): x is string => typeof x === 'string') : [];
+            const nextPickups = Array.isArray(v.collectedPickups) ? v.collectedPickups.filter((x): x is string => typeof x === 'string') : [];
+            merged._expedition = {
+              resolvedSnares: Array.from(new Set([...prevSnares, ...nextSnares])),
+              collectedPickups: Array.from(new Set([...prevPickups, ...nextPickups])),
+            };
+          } else {
+            merged[safeKey] = v;
+          }
         }
         return merged;
       })();

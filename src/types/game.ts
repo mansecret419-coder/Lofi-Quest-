@@ -5,6 +5,7 @@ export type ScreenId =
   | 'modeSelect'
   | 'frostpeakRescueEntry'
   | 'frostpeakFieldKit'
+  | 'frostpeakExpedition'
   | 'worldMap'
   | 'gameplay';
 

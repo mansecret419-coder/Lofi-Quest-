@@ -250,7 +250,7 @@ export function LeaderboardModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-xl w-full p-5 flex flex-col gap-3.5">
+      <div className="navy-panel rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-5 flex flex-col gap-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Trophy className="w-5 h-5 text-amber-300" />
@@ -372,7 +372,7 @@ export function SettingsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-md w-full p-5 flex flex-col gap-3.5">
+      <div className="navy-panel rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5 flex flex-col gap-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Settings className="w-5 h-5 text-cyan-300" />
@@ -572,7 +572,7 @@ export function AccountLinkModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-md w-full p-5 flex flex-col gap-3">
+      <div className="navy-panel rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5 flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="font-display font-bold text-2xl text-white">UPGRADE ACCOUNT</h2>
           <button
@@ -756,7 +756,7 @@ export function SuiDiagnosticsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-lg w-full p-5 flex flex-col gap-3.5">
+      <div className="navy-panel rounded-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 flex flex-col gap-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-cyan-300" />

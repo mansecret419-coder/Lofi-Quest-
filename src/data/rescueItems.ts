@@ -437,6 +437,53 @@ export const INSPECTABLE_WORLD_OBJECTS: readonly InspectableWorldObject[] = [
       body: 'Ice formations inside Echoing Caves chime in unison toward an ancient crystalline source beneath Frostpeak.',
     },
   },
+  {
+    objectId: 'obj_villagers_frost_totem',
+    area: 'lost_villagers',
+    x: 620,
+    y: 230,
+    title: 'Shattered Signal Post',
+    collectible: false,
+    artworkKey: 'crystal_fissure',
+    categoryLabel: 'Inspect Only · Storm Clue',
+    inspectText:
+      'Jagged violet-cyan ice encases the village signal bell. The unnatural chill surged up from the eastern mine shaft before the blizzard even started.',
+    clueEntry: {
+      id: 'clue_lost_villagers_surge',
+      title: 'Village Outskirts Surge',
+      body: 'Frost crystals froze the signal bell from below, cutting off the mountain slopes toward Echoing Caves.',
+    },
+  },
+  {
+    objectId: 'obj_villagers_backup_herbs',
+    area: 'lost_villagers',
+    x: 420,
+    y: 250,
+    title: 'Sheltered Warmfrost Cache',
+    collectible: true,
+    itemId: 'frost_herbs',
+    artworkKey: 'frost_herbs',
+    categoryLabel: 'Collectible · Medical Supply',
+    inspectText:
+      'A spare pouch of Warmfrost Herbs preserved inside an overturned snow sled.',
+  },
+  {
+    objectId: 'obj_escape_crystal_core',
+    area: 'final_escape',
+    x: 540,
+    y: 210,
+    title: 'Deep Frostfall Fracture',
+    collectible: false,
+    artworkKey: 'crystal_fissure',
+    categoryLabel: 'Inspect Only · Final Clue',
+    inspectText:
+      'A deep fissure pulses softly beneath the ambush ridge. You note its crystalline coordinates in your Journal—every villager must reach shelter before investigating further.',
+    clueEntry: {
+      id: 'clue_final_escape_core',
+      title: 'Sub-Glacial Core Reading',
+      body: 'The Frostpeak freeze traces back to a fractured core beneath the ambush ridge—explorable once all villagers are safe.',
+    },
+  },
 ];
 
 export function getRescueItemDef(itemId: string): RescueItemDef | undefined {

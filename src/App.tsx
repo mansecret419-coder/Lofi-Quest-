@@ -18,6 +18,7 @@ import {
 } from './components/modals/SuiAndSystemModals';
 import { FrostpeakFieldKitScreen } from './components/screens/FrostpeakFieldKitScreen';
 import { FrostpeakRescueEntryScreen } from './components/screens/FrostpeakRescueEntryScreen';
+import { FrostpeakRescueExpeditionScreen } from './components/screens/FrostpeakRescueExpeditionScreen';
 import { GameScreen } from './components/screens/GameScreen';
 import { LoadingScreen } from './components/screens/LoadingScreen';
 import { LobbyScreen } from './components/screens/LobbyScreen';
@@ -564,6 +565,7 @@ function LofiQuestShell() {
           onRefreshStatus={handleRefreshRescueStatus}
           onPurchaseEntry={handleEnterRescueEvent}
           onOpenBriefing={() => setElderBriefingOpen(true)}
+          onStartExpedition={() => setScreen('frostpeakExpedition')}
           onOpenFieldKit={() => setScreen('frostpeakFieldKit')}
           onPlayStoryMode={() => handleStartMode('story')}
           onOpenDailyRewards={() => setActiveModal('rewards')}
@@ -571,6 +573,28 @@ function LofiQuestShell() {
           onOpenSettings={() => setActiveModal('settings')}
           onOpenAccountUpgrade={() => setActiveModal('accountLink')}
           onBack={() => setScreen('modeSelect')}
+        />
+      )}
+
+      {screen === 'frostpeakExpedition' && rescueState && (
+        <FrostpeakRescueExpeditionScreen
+          profile={profile}
+          rescueEvent={rescueEvent}
+          rescueState={rescueState}
+          rewardConfig={rewardConfig}
+          npcAssets={npcAssets}
+          onSaveRescuePatch={handleSaveRescuePatch}
+          onSyncServerPlayer={(player, ev) => {
+            if (ev) setRescueEvent(ev);
+            setRescueState(player.rescue);
+            setProfile((prev) => mergeServerSnapshotIntoProfile(prev, player));
+          }}
+          onPurchaseEntry={handleEnterRescueEvent}
+          onOpenSettings={() => setActiveModal('settings')}
+          onBackToEntry={() => {
+            void handleRefreshRescueStatus();
+            setScreen('frostpeakRescueEntry');
+          }}
         />
       )}
 
@@ -736,6 +760,11 @@ function LofiQuestShell() {
         open={elderBriefingOpen}
         rescueAttempts={rescueState?.rescueAttempts ?? 0}
         npcAssets={npcAssets}
+        onStartExpedition={
+          (rescueState?.rescueAttempts ?? 0) > 0
+            ? () => setScreen('frostpeakExpedition')
+            : undefined
+        }
         onOpenFieldKit={
           (rescueState?.rescueAttempts ?? 0) > 0
             ? () => setScreen('frostpeakFieldKit')

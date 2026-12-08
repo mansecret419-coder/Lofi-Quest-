@@ -58,7 +58,10 @@ export function ResultsModal({
     try {
       const res = await fetch('/api/leaderboard', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'LofiQuest',
+        },
         body: JSON.stringify({
           playerName: profile.name,
           mode: result.mode,
@@ -87,7 +90,7 @@ export function ResultsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-md w-full p-5 sm:p-6 text-center flex flex-col gap-3.5">
+      <div className="navy-panel rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 text-center flex flex-col gap-3.5">
         <div>
           <span
             className={`inline-block px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border ${
@@ -398,7 +401,7 @@ export function InventoryModal({ profile, onClose }: { profile: PlayerProfile; o
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-lg w-full p-5 flex flex-col gap-4">
+      <div className="navy-panel rounded-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Backpack className="w-5 h-5 text-amber-300" />
@@ -519,7 +522,7 @@ export function RewardsEventsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-lg w-full p-5 flex flex-col gap-4">
+      <div className="navy-panel rounded-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <button
@@ -697,7 +700,7 @@ export function CustomizeModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-xl w-full p-5 flex flex-col gap-4">
+      <div className="navy-panel rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-5 flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Palette className="w-5 h-5 text-cyan-300" />

@@ -407,7 +407,7 @@ export function LobbyScreen({
       {/* Community Hub Dialog (in-app, never window.open) */}
       {communityOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="navy-panel rounded-2xl max-w-md w-full p-5">
+          <div className="navy-panel rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-display text-xl font-bold text-white">Lofi Community Hub</h2>
               <button

@@ -43,6 +43,7 @@ interface FrostpeakRescueEntryScreenProps {
   onRefreshStatus: () => Promise<void>;
   onPurchaseEntry: () => Promise<{ ok: boolean; message: string }>;
   onOpenBriefing: () => void;
+  onStartExpedition: () => void;
   onOpenFieldKit: () => void;
   onPlayStoryMode: () => void;
   onOpenDailyRewards: () => void;
@@ -73,6 +74,7 @@ export function FrostpeakRescueEntryScreen({
   onRefreshStatus,
   onPurchaseEntry,
   onOpenBriefing,
+  onStartExpedition,
   onOpenFieldKit,
   onPlayStoryMode,
   onOpenDailyRewards,
@@ -233,24 +235,37 @@ export function FrostpeakRescueEntryScreen({
                       type="button"
                       onClick={() => {
                         soundFx.click();
-                        onOpenFieldKit();
+                        onStartExpedition();
                       }}
                       className="gold-cta min-h-[44px] w-full px-4 py-2.5 rounded-xl font-display font-bold text-base text-slate-950 flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
                     >
-                      <Backpack className="w-4 h-4" />
-                      <span>Open Backpack &amp; Field Kit</span>
+                      <Play className="w-4 h-4 fill-current" />
+                      <span>Play Continuous Expedition</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundFx.click();
-                        onOpenBriefing();
-                      }}
-                      className="min-h-[40px] w-full px-4 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-cyan-300/45 font-display font-bold text-sm text-white flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      <span>View Elder Briefing</span>
-                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.click();
+                          onOpenBriefing();
+                        }}
+                        className="min-h-[40px] px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-cyan-300/45 font-display font-bold text-xs text-white flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Elder Briefing</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.click();
+                          onOpenFieldKit();
+                        }}
+                        className="min-h-[40px] px-3 py-2 rounded-xl bg-[#0b1f3f] hover:bg-sky-500/20 border border-sky-400/40 font-display font-bold text-xs text-sky-100 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <Backpack className="w-3.5 h-3.5" />
+                        <span>Field Kit Tools</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : (

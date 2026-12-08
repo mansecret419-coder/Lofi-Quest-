@@ -21,6 +21,7 @@ interface RescueBackpackBarProps {
   onDropSlot: (slotIndex: number) => Promise<void> | void;
   onCombineSlots: (slotA: number, slotB: number) => Promise<void> | void;
   onDropItemOnObstacle?: (obstacleId: string, slotIndex: number) => void;
+  onDropAtClientPoint?: (clientX: number, clientY: number, slotIndex: number) => void;
   onDragItemChange?: (slotIndex: number | null) => void;
   onOpenJournal: () => void;
   onClearFeedback?: () => void;
@@ -36,6 +37,7 @@ export function RescueBackpackBar({
   onDropSlot,
   onCombineSlots,
   onDropItemOnObstacle,
+  onDropAtClientPoint,
   onDragItemChange,
   onOpenJournal,
   onClearFeedback,
@@ -44,6 +46,7 @@ export function RescueBackpackBar({
   const [combinePair, setCombinePair] = useState<[number | null, number | null]>([null, null]);
   const suppressNextClickRef = useRef(false);
   const [dragState, setDragState] = useState<{
+    pointerId: number;
     sourceIndex: number;
     startX: number;
     startY: number;
@@ -63,13 +66,15 @@ export function RescueBackpackBar({
     }
   }, [backpack.length, selectedSlotIndex, onSelectSlot]);
 
-  // Unified pointer drag support (works on touchscreens & mouse without hover/HTML5 DnD)
+  // Unified pointer drag support isolated per pointerId (safe alongside multi-touch movement buttons)
   useEffect(() => {
     if (!dragState) return;
+    const activePointerId = dragState.pointerId;
 
     const handleMove = (e: PointerEvent) => {
+      if (e.pointerId !== activePointerId) return;
       setDragState((prev) => {
-        if (!prev) return null;
+        if (!prev || prev.pointerId !== activePointerId) return prev;
         const dist = Math.hypot(e.clientX - prev.startX, e.clientY - prev.startY);
         const nowActive = prev.activeDrag || dist > 10;
         if (nowActive && !prev.activeDrag) {
@@ -80,6 +85,7 @@ export function RescueBackpackBar({
     };
 
     const handleUp = (e: PointerEvent) => {
+      if (e.pointerId !== activePointerId) return;
       if (dragState.activeDrag) {
         suppressNextClickRef.current = true;
         window.setTimeout(() => {
@@ -101,6 +107,8 @@ export function RescueBackpackBar({
           soundFx.click();
         } else if (obstacleEl?.dataset?.obstacleId && onDropItemOnObstacle) {
           onDropItemOnObstacle(obstacleEl.dataset.obstacleId, dragState.sourceIndex);
+        } else if (onDropAtClientPoint) {
+          onDropAtClientPoint(e.clientX, e.clientY, dragState.sourceIndex);
         }
       }
       onDragItemChange?.(null);
@@ -115,7 +123,7 @@ export function RescueBackpackBar({
       window.removeEventListener('pointerup', handleUp);
       window.removeEventListener('pointercancel', handleUp);
     };
-  }, [dragState, onDragItemChange, onDropItemOnObstacle]);
+  }, [dragState, onDragItemChange, onDropAtClientPoint, onDropItemOnObstacle]);
 
   const handleSlotTap = (idx: number) => {
     if (suppressNextClickRef.current) {
@@ -173,26 +181,26 @@ export function RescueBackpackBar({
   return (
     <section
       aria-label="5-Slot Rescue Backpack and Combine Bar"
-      className="navy-panel rounded-2xl p-3 flex flex-col gap-2.5 select-none"
+      className="navy-panel rounded-xl sm:rounded-2xl p-2 sm:p-2.5 flex flex-col gap-1.5 sm:gap-2 select-none"
     >
       {/* Top Bar: Backpack Capacity, Journal Button, Combine Mode Button */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <Backpack className="w-4 h-4 text-amber-300 shrink-0" />
-          <span className="font-display font-bold text-sm sm:text-base text-white">
+          <span className="font-display font-bold text-xs sm:text-sm text-white">
             Backpack ({backpack.length} / {RESCUE_MAX_BACKPACK_SLOTS})
           </span>
-          <span className="hidden md:inline text-[11px] text-sky-200/75">
+          <span className="hidden lg:inline text-[11px] text-sky-200/75">
             Tap items to inspect/drop or use Combine
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             disabled={busy || backpack.length < 2}
             onClick={toggleCombineMode}
-            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-extrabold border flex items-center gap-1.5 whitespace-nowrap ${
+            className={`min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-extrabold border flex items-center gap-1 whitespace-nowrap touch-manipulation ${
               combineMode
                 ? 'bg-emerald-400 text-slate-950 border-emerald-200'
                 : 'bg-[#071326] disabled:opacity-45 text-cyan-200 border-cyan-300/45'
@@ -208,7 +216,7 @@ export function RescueBackpackBar({
               soundFx.click();
               onOpenJournal();
             }}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#071326] hover:bg-[#0d2244] border border-amber-300/50 text-xs font-extrabold text-amber-200 flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[34px] sm:min-h-[38px] px-2.5 sm:px-3 py-1 rounded-xl bg-[#071326] hover:bg-[#0d2244] border border-amber-300/50 text-[11px] sm:text-xs font-extrabold text-amber-200 flex items-center gap-1 whitespace-nowrap touch-manipulation"
           >
             <BookOpen className="w-3.5 h-3.5" />
             <span>Journal ({journalCount})</span>
@@ -320,6 +328,7 @@ export function RescueBackpackBar({
               onPointerDown={(e) => {
                 if (!slot || busy || e.button > 0) return;
                 setDragState({
+                  pointerId: e.pointerId,
                   sourceIndex: idx,
                   startX: e.clientX,
                   startY: e.clientY,
@@ -329,7 +338,7 @@ export function RescueBackpackBar({
                 });
               }}
               onClick={() => handleSlotTap(idx)}
-              className={`min-h-[68px] rounded-xl p-1.5 border-2 flex flex-col items-center justify-center gap-1 relative transition-colors touch-none ${
+              className={`min-h-[50px] sm:min-h-[60px] rounded-xl p-1 sm:p-1.5 border-2 flex flex-col items-center justify-center gap-0.5 sm:gap-1 relative transition-colors touch-none ${
                 !slot
                   ? 'bg-[#061020]/80 border-sky-400/20 text-sky-200/35'
                   : inCombineA || inCombineB
@@ -367,33 +376,28 @@ export function RescueBackpackBar({
         })}
       </div>
 
-      {/* Selected Slot Detail & Touch Drop Strip (Always visible when selected — no hover needed) */}
+      {/* Selected Slot Detail & Touch Drop Strip (compact for mobile landscape visibility) */}
       {selectedSlot && selectedDef && !combineMode && (
-        <div className="rounded-xl bg-[#071326] border border-sky-400/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs sm:text-sm font-extrabold text-white">
-                {selectedSlot.name}
-              </span>
-              <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-sky-500/20 text-cyan-200">
-                {selectedDef.reusable ? 'Reusable Tool' : 'Consumable'}
-              </span>
-              {selectedDef.essential && (
-                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200">
-                  Essential
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-sky-200/80 mt-0.5">{selectedDef.inspectClue}</p>
+        <div className="rounded-xl bg-[#071326] border border-sky-400/35 px-2.5 py-1.5 flex items-center justify-between gap-2">
+          <div className="min-w-0 flex-1 flex items-center gap-2">
+            <span className="text-xs font-extrabold text-white truncate">
+              {selectedSlot.name}
+            </span>
+            <span className="hidden sm:inline text-[10px] font-black px-1.5 py-0.5 rounded bg-sky-500/20 text-cyan-200 shrink-0">
+              {selectedDef.reusable ? 'Reusable Tool' : 'Consumable'}
+            </span>
+            <p className="hidden md:block text-[11px] text-sky-200/80 truncate">
+              {selectedDef.inspectClue}
+            </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {backpack.length >= 2 && (
               <button
                 type="button"
                 disabled={busy}
                 onClick={toggleCombineMode}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-300/50 text-xs font-extrabold text-emerald-200 flex items-center gap-1 whitespace-nowrap"
+                className="min-h-[34px] px-2.5 py-1 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-300/50 text-[11px] sm:text-xs font-extrabold text-emerald-200 flex items-center gap-1 whitespace-nowrap touch-manipulation"
               >
                 <FlaskConical className="w-3.5 h-3.5" />
                 <span>Combine</span>
@@ -407,7 +411,7 @@ export function RescueBackpackBar({
                 soundFx.click();
                 void onDropSlot(selectedSlotIndex);
               }}
-              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-300/50 text-xs font-extrabold text-rose-100 flex items-center gap-1 whitespace-nowrap"
+              className="min-h-[34px] px-2.5 py-1 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-300/50 text-[11px] sm:text-xs font-extrabold text-rose-100 flex items-center gap-1 whitespace-nowrap touch-manipulation"
             >
               <ArrowDownToLine className="w-3.5 h-3.5" />
               <span>Drop Here</span>

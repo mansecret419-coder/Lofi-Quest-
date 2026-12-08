@@ -9,6 +9,7 @@ interface ElderBriefingModalProps {
   open: boolean;
   rescueAttempts: number;
   npcAssets?: Partial<RescueNpcAssetMap>;
+  onStartExpedition?: () => void;
   onOpenFieldKit?: () => void;
   onClose: () => void;
 }
@@ -17,6 +18,7 @@ export function ElderBriefingModal({
   open,
   rescueAttempts,
   npcAssets,
+  onStartExpedition,
   onOpenFieldKit,
   onClose,
 }: ElderBriefingModalProps) {
@@ -213,7 +215,7 @@ export function ElderBriefingModal({
                 >
                   Return to Event
                 </button>
-                {onOpenFieldKit && (
+                {onOpenFieldKit && !onStartExpedition && (
                   <button
                     type="button"
                     onClick={() => {
@@ -225,6 +227,20 @@ export function ElderBriefingModal({
                   >
                     <Backpack className="w-4 h-4" />
                     <span>Open Field Kit</span>
+                  </button>
+                )}
+                {onStartExpedition && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.click();
+                      onClose();
+                      onStartExpedition();
+                    }}
+                    className="gold-cta min-h-[40px] px-5 py-2 rounded-xl font-display font-bold text-sm text-slate-950 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Backpack className="w-4 h-4" />
+                    <span>Enter Blocked Mountain Pass</span>
                   </button>
                 )}
               </div>
