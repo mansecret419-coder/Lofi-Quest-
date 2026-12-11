@@ -1,4 +1,4 @@
-import { AuthProviderType, InventoryItem } from './game';
+import type { AuthProviderType, InventoryItem } from './game.ts';
 
 /**
  * Five continuous areas forming the Frostpeak Rescue Mode expedition.

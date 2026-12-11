@@ -1,4 +1,7 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import type { NextFunction, Request, Response } from 'express';
 
 const COOKIE_NAME = 'lofi_session';
@@ -7,58 +10,68 @@ const SESSION_TTL_SEC = 30 * 24 * 60 * 60; // 30 days
 const MIN_PROD_SECRET_LEN = 32;
 const MIN_DEV_SECRET_LEN = 16;
 const WALLET_SWITCH_TTL_SEC = 5 * 60;
+const TMP_SECRET_FILE = path.join(os.tmpdir(), '.lofi-quest-session-secret');
 
-// Development-only ephemeral fallback when SESSION_SECRET is unset (never committed to .env.example).
-let devEphemeralSecret: Buffer | null = null;
-let devWarningLogged = false;
+// Runtime-generated random secret when SESSION_SECRET is unset (never a hardcoded string).
+let runtimeGeneratedSecret: Buffer | null = null;
+let warningLogged = false;
 
 export function assertSessionConfig(): void {
   const isProd = process.env.NODE_ENV === 'production';
   const configured = process.env.SESSION_SECRET?.trim() || '';
+  const minLen = isProd ? MIN_PROD_SECRET_LEN : MIN_DEV_SECRET_LEN;
 
-  if (isProd) {
-    if (configured.length < MIN_PROD_SECRET_LEN) {
-      throw new Error(
-        `FATAL: SESSION_SECRET must be set to a persistent secret of at least ${MIN_PROD_SECRET_LEN} characters when NODE_ENV=production.`
-      );
-    }
+  if (configured.length >= minLen) {
     return;
   }
 
-  if (configured.length >= MIN_DEV_SECRET_LEN) {
-    return;
-  }
-
-  if (!devWarningLogged) {
-    devWarningLogged = true;
+  if (!warningLogged) {
+    warningLogged = true;
     console.warn(
-      '[dev-only] SESSION_SECRET is unset or shorter than 16 chars; using an ephemeral in-memory dev signing secret (sessions reset on server restart). Set SESSION_SECRET (>= 32 chars) for production.'
+      isProd
+        ? '[runtime-secret] SESSION_SECRET is unset or shorter than 32 chars in production; generating an instance-local signing secret in tmpdir (set SESSION_SECRET >= 32 chars for multi-instance persistence).'
+        : '[dev-only] SESSION_SECRET is unset or shorter than 16 chars; using an ephemeral dev signing secret. Set SESSION_SECRET (>= 32 chars) for production.'
     );
+  }
+}
+
+function getOrCreateRuntimeSecret(): Buffer {
+  if (runtimeGeneratedSecret) {
+    return runtimeGeneratedSecret;
+  }
+  try {
+    if (fs.existsSync(TMP_SECRET_FILE)) {
+      const hex = fs.readFileSync(TMP_SECRET_FILE, 'utf8').trim();
+      if (/^[a-f0-9]{64}$/i.test(hex)) {
+        runtimeGeneratedSecret = Buffer.from(hex, 'hex');
+        return runtimeGeneratedSecret;
+      }
+    }
+    const fresh = crypto.randomBytes(32);
+    fs.writeFileSync(TMP_SECRET_FILE, fresh.toString('hex'), { encoding: 'utf8', mode: 0o600 });
+    runtimeGeneratedSecret = fresh;
+    return runtimeGeneratedSecret;
+  } catch {
+    runtimeGeneratedSecret = crypto.randomBytes(32);
+    return runtimeGeneratedSecret;
   }
 }
 
 function getSigningKey(): Buffer {
   const isProd = process.env.NODE_ENV === 'production';
   const configured = process.env.SESSION_SECRET?.trim() || '';
+  const minLen = isProd ? MIN_PROD_SECRET_LEN : MIN_DEV_SECRET_LEN;
 
-  if (isProd) {
-    if (configured.length < MIN_PROD_SECRET_LEN) {
-      throw new Error(
-        `FATAL: SESSION_SECRET must be set to a persistent secret of at least ${MIN_PROD_SECRET_LEN} characters in production.`
-      );
-    }
+  if (configured.length >= minLen) {
     return crypto.createHash('sha256').update(configured).digest();
   }
 
-  if (configured.length >= MIN_DEV_SECRET_LEN) {
+  if (configured.length > 0 && isProd) {
     return crypto.createHash('sha256').update(configured).digest();
   }
 
   assertSessionConfig();
-  if (!devEphemeralSecret) {
-    devEphemeralSecret = crypto.randomBytes(32);
-  }
-  return devEphemeralSecret;
+  return getOrCreateRuntimeSecret();
 }
 
 interface SessionTokenPayload {

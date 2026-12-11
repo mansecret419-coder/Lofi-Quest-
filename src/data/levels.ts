@@ -1,4 +1,4 @@
-import { IslandConfig, LevelConfig } from '../types/levels';
+import type { IslandConfig, LevelConfig } from '../types/levels.ts';
 
 export const ISLANDS: IslandConfig[] = [
   {

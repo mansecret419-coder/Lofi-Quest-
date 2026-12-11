@@ -1,4 +1,4 @@
-import { RescueAreaId, RescueNpcId } from '../types/rescue';
+import type { RescueAreaId, RescueNpcId } from '../types/rescue.ts';
 
 export interface ExpeditionPlatformRun {
   startX: number;

@@ -7,9 +7,9 @@ import {
   setSessionCookie,
   signWalletSwitchToken,
   verifyWalletSwitchToken,
-} from './auth';
-import { RescueService } from './rescueService';
-import { createStorageError, StorageRepoError } from './types';
+} from './auth.ts';
+import { RescueService } from './rescueService.ts';
+import { createStorageError, type StorageRepoError } from './types.ts';
 
 function sendServiceError(res: Response, err: unknown): void {
   const repoErr = err as StorageRepoError;

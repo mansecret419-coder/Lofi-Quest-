@@ -1,9 +1,9 @@
-import {
+import type {
   PlayerServerSnapshot,
   RescueEventStatus,
   RescueExpeditionState,
   RescueStorageMetadata,
-} from '../../src/types/rescue';
+} from '../../src/types/rescue.ts';
 
 export type CoinLedgerReason =
   | 'story_complete'

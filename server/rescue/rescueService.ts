@@ -1,39 +1,39 @@
 import crypto from 'crypto';
 import { verifyPersonalMessageSignature } from '@mysten/sui/verify';
-import { COSMETIC_CATALOG } from '../../src/data/cosmetics';
-import { REQUIRED_RESCUED_NPC_IDS } from '../../src/data/frostpeakExpedition';
-import { ALL_LEVELS, getLevelById } from '../../src/data/levels';
-import { AuthProviderType, InventoryItem } from '../../src/types/game';
+import { COSMETIC_CATALOG } from '../../src/data/cosmetics.ts';
+import { REQUIRED_RESCUED_NPC_IDS } from '../../src/data/frostpeakExpedition.ts';
+import { ALL_LEVELS, getLevelById } from '../../src/data/levels.ts';
+import type { AuthProviderType, InventoryItem } from '../../src/types/game.ts';
 import {
-  PlayerServerSnapshot,
+  type PlayerServerSnapshot,
   RESCUE_AREA_ORDER,
   RESCUE_ATTEMPTS_PER_ENTRY,
   RESCUE_ENTRY_COST_COINS,
   RESCUE_EVENT_DURATION_HOURS,
   RESCUE_MAX_BACKPACK_SLOTS,
   RESCUE_MAX_HEARTS,
-  RescueAreaId,
-  RescueBackpackSlot,
-  RescueDroppedItem,
-  RescueEnterResponse,
-  RescueEventStatus,
-  RescueFailureResponse,
-  RescueHeartUpdateResponse,
-  RescueItemCategory,
-  RescueJournalEntry,
-  RescueRewardClaimResponse,
-  RescueRunStartResponse,
-  WalletAccountSummary,
-} from '../../src/types/rescue';
-import { RescueStorageRepository } from './repository';
-import { getRescueRewardConfig } from './rewardConfig';
+  type RescueAreaId,
+  type RescueBackpackSlot,
+  type RescueDroppedItem,
+  type RescueEnterResponse,
+  type RescueEventStatus,
+  type RescueFailureResponse,
+  type RescueHeartUpdateResponse,
+  type RescueItemCategory,
+  type RescueJournalEntry,
+  type RescueRewardClaimResponse,
+  type RescueRunStartResponse,
+  type WalletAccountSummary,
+} from '../../src/types/rescue.ts';
+import type { RescueStorageRepository } from './repository.ts';
+import { getRescueRewardConfig } from './rewardConfig.ts';
 import {
-  CoinLedgerReason,
+  type CoinLedgerReason,
   createStorageError,
-  PlayerServerRecord,
-  RescueEventSchedule,
-  RescueStatePatch,
-} from './types';
+  type PlayerServerRecord,
+  type RescueEventSchedule,
+  type RescueStatePatch,
+} from './types.ts';
 
 export const DEFAULT_RESCUE_EVENT_ID = 'frostpeak-rescue-s1';
 const EVENT_TITLE = 'Frostpeak Blizzard Rescue';
@@ -273,7 +273,11 @@ export function toPlayerSnapshot(record: PlayerServerRecord): PlayerServerSnapsh
 }
 
 export class RescueService {
-  constructor(private readonly repo: RescueStorageRepository) {}
+  private readonly repo: RescueStorageRepository;
+
+  constructor(repo: RescueStorageRepository) {
+    this.repo = repo;
+  }
 
   getStorageMetadata() {
     return this.repo.getStorageMetadata();

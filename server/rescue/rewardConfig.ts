@@ -1,4 +1,4 @@
-import { RESCUE_AREA_ORDER, RescueRewardConfig } from '../../src/types/rescue';
+import { RESCUE_AREA_ORDER, type RescueRewardConfig } from '../../src/types/rescue.ts';
 
 /**
  * Configurable Rescue Mode reward schema.

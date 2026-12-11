@@ -4,10 +4,10 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { assertSessionConfig } from './server/rescue/auth';
-import { FileRescueStorageRepository } from './server/rescue/fileRepository';
-import { RescueService } from './server/rescue/rescueService';
-import { createRescueRouter } from './server/rescue/routes';
+import { assertSessionConfig } from './server/rescue/auth.ts';
+import { FileRescueStorageRepository } from './server/rescue/fileRepository.ts';
+import { RescueService } from './server/rescue/rescueService.ts';
+import { createRescueRouter } from './server/rescue/routes.ts';
 
 dotenv.config();
 
@@ -148,6 +148,7 @@ function sanitizeName(value: unknown): string {
 async function startServer() {
   assertSessionConfig();
   const app = express();
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '64kb' }));
 

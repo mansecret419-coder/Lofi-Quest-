@@ -1,4 +1,4 @@
-import { GameMode } from './game';
+import type { GameMode } from './game.ts';
 
 export type IslandId = 'frostpeak' | 'moonruins' | 'glaciercitadel';
 

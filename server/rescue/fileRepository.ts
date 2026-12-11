@@ -1,14 +1,15 @@
 import crypto from 'crypto';
 import fs from 'fs/promises';
+import os from 'os';
 import path from 'path';
-import { RescueStorageMetadata } from '../../src/types/rescue';
-import { RescueStorageRepository } from './repository';
+import type { RescueStorageMetadata } from '../../src/types/rescue.ts';
+import type { RescueStorageRepository } from './repository.ts';
 import {
   createStorageError,
-  PlayerServerRecord,
-  RescueEventSchedule,
-  WalletChallengeRecord,
-} from './types';
+  type PlayerServerRecord,
+  type RescueEventSchedule,
+  type WalletChallengeRecord,
+} from './types.ts';
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{3,96}$/;
 const SUI_ADDR_RE = /^0x[a-f0-9]{64}$/;
@@ -36,9 +37,11 @@ export class FileRescueStorageRepository implements RescueStorageRepository {
 
   constructor(dataDir?: string) {
     const configured = dataDir?.trim() || process.env.RESCUE_DATA_DIR?.trim();
-    this.baseDir = configured
-      ? path.resolve(configured)
-      : path.resolve(process.cwd(), '.lofi-quest-data');
+    const defaultBase =
+      process.env.NODE_ENV === 'production'
+        ? path.join(os.tmpdir(), 'lofi-quest-data')
+        : path.resolve(process.cwd(), '.lofi-quest-data');
+    this.baseDir = configured ? path.resolve(configured) : defaultBase;
     this.playersDir = path.join(this.baseDir, 'players');
     this.walletsDir = path.join(this.baseDir, 'wallets');
     this.challengesDir = path.join(this.baseDir, 'challenges');

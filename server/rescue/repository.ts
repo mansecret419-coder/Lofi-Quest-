@@ -1,9 +1,9 @@
-import { RescueStorageMetadata } from '../../src/types/rescue';
-import {
+import type { RescueStorageMetadata } from '../../src/types/rescue.ts';
+import type {
   PlayerServerRecord,
   RescueEventSchedule,
   WalletChallengeRecord,
-} from './types';
+} from './types.ts';
 
 /**
  * Database-agnostic persistence boundary for Lofi Quest sessions, Coin ledger,
