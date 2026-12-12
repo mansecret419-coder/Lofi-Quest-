@@ -42,6 +42,7 @@ interface FrostpeakRescueEntryScreenProps {
   onRename: (name: string) => void;
   onRefreshStatus: () => Promise<void>;
   onPurchaseEntry: () => Promise<{ ok: boolean; message: string }>;
+  onRequireAuthForRescue?: () => void;
   onOpenBriefing: () => void;
   onStartExpedition: () => void;
   onOpenFieldKit: () => void;
@@ -73,6 +74,7 @@ export function FrostpeakRescueEntryScreen({
   onRename,
   onRefreshStatus,
   onPurchaseEntry,
+  onRequireAuthForRescue,
   onOpenBriefing,
   onStartExpedition,
   onOpenFieldKit,
@@ -102,14 +104,25 @@ export function FrostpeakRescueEntryScreen({
   const remainingMs = event
     ? Math.max(0, event.endTimestamp - (nowMs + serverSkewMs))
     : 0;
+  const isGuest = profile.authProvider === 'guest';
   const eventActive = Boolean(event?.active && remainingMs > 0);
   const attempts = rescueState?.rescueAttempts ?? 0;
-  const canPurchaseEntry = eventActive && attempts === 0 && profile.coins >= RESCUE_ENTRY_COST_COINS;
+  const canPurchaseEntry =
+    !isGuest && eventActive && attempts === 0 && profile.coins >= RESCUE_ENTRY_COST_COINS;
   const coinShortfall = Math.max(0, RESCUE_ENTRY_COST_COINS - profile.coins);
   const completedSet = new Set(rescueState?.completedAreas || []);
   const unlockedSet = new Set(rescueState?.unlockedAreas || ['blocked_mountain_pass']);
 
   const handleBuyEntry = async () => {
+    if (isGuest) {
+      soundFx.click();
+      if (onRequireAuthForRescue) {
+        onRequireAuthForRescue();
+      } else {
+        onOpenAccountUpgrade();
+      }
+      return;
+    }
     if (purchasing || !eventActive || attempts !== 0) return;
     soundFx.click();
     setPurchasing(true);
@@ -275,24 +288,44 @@ export function FrostpeakRescueEntryScreen({
                     <span className="font-mono-num text-cyan-200">Grants {RESCUE_ATTEMPTS_PER_ENTRY} Attempts</span>
                   </div>
                   <p className="text-xs text-sky-200/80 leading-relaxed">
-                    {rescueState && rescueState.entryPurchaseCount > 0
+                    {isGuest
+                      ? 'Guests can preview Rescue Mode details, but signing in is required before spending 200 Gameplay Coins for 3 Rescue Attempts.'
+                      : rescueState && rescueState.entryPurchaseCount > 0
                       ? 'Your previous 3 attempts are spent. Purchase another set of 3 Rescue Attempts to continue from your saved expedition progress.'
                       : 'There is no free entry. Spend 200 Gameplay Coins from your server balance to unlock 3 Rescue Attempts.'}
                   </p>
 
-                  <button
-                    type="button"
-                    disabled={!canPurchaseEntry || purchasing}
-                    onClick={handleBuyEntry}
-                    className="gold-cta disabled:opacity-50 min-h-[44px] w-full px-4 py-2.5 rounded-xl font-display font-bold text-sm sm:text-base text-slate-950 flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
-                  >
-                    <GoldCoinIcon className="w-4 h-4 shrink-0" />
-                    <span>
-                      {purchasing
-                        ? 'Processing Entry...'
-                        : `Enter Rescue Mode (${RESCUE_ENTRY_COST_COINS} Coins)`}
-                    </span>
-                  </button>
+                  {isGuest ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundFx.click();
+                        if (onRequireAuthForRescue) {
+                          onRequireAuthForRescue();
+                        } else {
+                          onOpenAccountUpgrade();
+                        }
+                      }}
+                      className="gold-cta min-h-[44px] w-full px-4 py-2.5 rounded-xl font-display font-bold text-sm sm:text-base text-slate-950 flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+                    >
+                      <Lock className="w-4 h-4 shrink-0" />
+                      <span>Sign In to Enter Rescue Mode</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canPurchaseEntry || purchasing}
+                      onClick={handleBuyEntry}
+                      className="gold-cta disabled:opacity-50 min-h-[44px] w-full px-4 py-2.5 rounded-xl font-display font-bold text-sm sm:text-base text-slate-950 flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+                    >
+                      <GoldCoinIcon className="w-4 h-4 shrink-0" />
+                      <span>
+                        {purchasing
+                          ? 'Processing Entry...'
+                          : `Enter Rescue Mode (${RESCUE_ENTRY_COST_COINS} Coins)`}
+                      </span>
+                    </button>
+                  )}
 
                   {coinShortfall > 0 && (
                     <div className="flex flex-col gap-1.5 pt-1">

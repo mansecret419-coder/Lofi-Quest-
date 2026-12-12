@@ -1,3 +1,5 @@
+import type { PendingStoryReward } from './rescue';
+
 export type ScreenId =
   | 'loading'
   | 'login'
@@ -61,6 +63,7 @@ export interface PlayerProfile {
   inventory: InventoryItem[];
   claimedDailyDay: number;
   lastDailyClaimDate: string | null;
+  pendingStoryRewards?: PendingStoryReward[];
   settings: PlayerSettings;
 }
 
@@ -80,9 +83,16 @@ export interface RunResult {
 }
 
 export interface RunSyncStatus {
-  state: 'idle' | 'syncing' | 'synced' | 'error';
+  state: 'idle' | 'syncing' | 'pending_claim' | 'claim_retry' | 'synced' | 'error';
+  storyRunId?: string;
   coinsGranted?: number;
   xpGranted?: number;
+  coinsPending?: number;
+  xpPending?: number;
+  totalPendingCoins?: number;
+  totalPendingXp?: number;
+  pendingCount?: number;
+  claimedCount?: number;
   message?: string;
 }
 

@@ -1,4 +1,5 @@
 import {
+  ClaimPendingRewardsResponse,
   PlayerServerSnapshot,
   RescueAreaId,
   RescueEnterResponse,
@@ -11,8 +12,11 @@ import {
   RescueRunStartResponse,
   RescueStorageMetadata,
   ServerSessionPayload,
+  StoryCompleteResponse,
+  StoryRunStartResponse,
   WalletVerifyResponse,
 } from '../../types/rescue';
+import type { LeaderboardEntry } from '../../types/game';
 
 export class ApiHttpError extends Error {
   constructor(
@@ -57,6 +61,24 @@ const CSRF_HEADERS: Record<string, string> = {
   'X-Requested-With': 'LofiQuest',
 };
 
+// Signed session token held in JS memory only (never stored in localStorage or sessionStorage).
+// Ensures authenticated API requests work inside cross-site iframes even when third-party cookies are blocked,
+// while the HttpOnly lofi_session cookie continues to persist sessions across page reloads.
+let inMemorySessionToken: string | null = null;
+let inFlightEnsureGuestPromise: Promise<ServerSessionPayload> | null = null;
+
+function syncSessionTokenFromResponse(payload: {
+  authenticated?: boolean;
+  requiresSwitchConfirmation?: boolean;
+  sessionToken?: string;
+}): void {
+  if (payload.authenticated && typeof payload.sessionToken === 'string' && payload.sessionToken) {
+    inMemorySessionToken = payload.sessionToken;
+  } else if (payload.authenticated === false && !payload.requiresSwitchConfirmation) {
+    inMemorySessionToken = null;
+  }
+}
+
 export function createIdempotencyKey(prefix = 'req'): string {
   const rand =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -71,6 +93,7 @@ async function apiJson<T>(url: string, init: RequestInit = {}): Promise<T> {
     ...init,
     headers: {
       ...(init.body ? CSRF_HEADERS : { 'X-Requested-With': 'LofiQuest' }),
+      ...(inMemorySessionToken ? { Authorization: `Bearer ${inMemorySessionToken}` } : {}),
       ...(init.headers || {}),
     },
   });
@@ -94,25 +117,48 @@ async function apiJson<T>(url: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function fetchSessionMe(): Promise<ServerSessionPayload> {
-  return apiJson<ServerSessionPayload>('/api/session/me', { method: 'GET' });
+  const payload = await withTransientRetry(
+    () => apiJson<ServerSessionPayload>('/api/session/me', { method: 'GET' }),
+    2
+  );
+  syncSessionTokenFromResponse(payload);
+  return payload;
 }
 
 export async function ensureGuestSession(): Promise<ServerSessionPayload> {
-  const me = await fetchSessionMe();
-  if (me.authenticated && me.player) {
-    return me;
+  if (inFlightEnsureGuestPromise) {
+    return inFlightEnsureGuestPromise;
   }
-  return apiJson<ServerSessionPayload>('/api/session/guest', {
-    method: 'POST',
-    body: JSON.stringify({}),
+
+  inFlightEnsureGuestPromise = (async () => {
+    const me = await fetchSessionMe();
+    if (me.authenticated && me.player) {
+      return me;
+    }
+    const created = await withTransientRetry(
+      () =>
+        apiJson<ServerSessionPayload>('/api/session/guest', {
+          method: 'POST',
+          body: JSON.stringify({}),
+        }),
+      2
+    );
+    syncSessionTokenFromResponse(created);
+    return created;
+  })().finally(() => {
+    inFlightEnsureGuestPromise = null;
   });
+
+  return inFlightEnsureGuestPromise;
 }
 
 export async function disconnectToFreshGuestSession(): Promise<ServerSessionPayload> {
-  return apiJson<ServerSessionPayload>('/api/session/disconnect-to-guest', {
+  const payload = await apiJson<ServerSessionPayload>('/api/session/disconnect-to-guest', {
     method: 'POST',
     body: JSON.stringify({}),
   });
+  syncSessionTokenFromResponse(payload);
+  return payload;
 }
 
 export async function updateServerProfileName(name: string): Promise<{
@@ -142,37 +188,75 @@ export async function verifyWalletChallenge(params: {
   address: string;
   signature: string;
 }): Promise<WalletVerifyResponse> {
-  return apiJson<WalletVerifyResponse>('/api/session/wallet/verify', {
+  const payload = await apiJson<WalletVerifyResponse>('/api/session/wallet/verify', {
     method: 'POST',
     body: JSON.stringify(params),
   });
+  syncSessionTokenFromResponse(payload);
+  return payload;
 }
 
 export async function confirmWalletSwitch(switchToken: string): Promise<WalletVerifyResponse> {
-  return apiJson<WalletVerifyResponse>('/api/session/wallet/confirm-switch', {
+  const payload = await apiJson<WalletVerifyResponse>('/api/session/wallet/confirm-switch', {
     method: 'POST',
     body: JSON.stringify({ switchToken }),
   });
+  syncSessionTokenFromResponse(payload);
+  return payload;
+}
+
+export async function startStoryRun(params: {
+  levelId: string;
+  mode: 'story' | 'rescue';
+}): Promise<StoryRunStartResponse> {
+  return withTransientRetry(
+    () =>
+      apiJson<StoryRunStartResponse>('/api/economy/story-start', {
+        method: 'POST',
+        body: JSON.stringify(params),
+      }),
+    2
+  );
 }
 
 export async function syncStoryComplete(params: {
   idempotencyKey: string;
+  storyRunId: string;
   levelId: string;
   mode: 'story' | 'rescue';
   won: boolean;
   stageCoins: number;
   suiShardsEarned: number;
   durationSec: number;
-}): Promise<{
-  player: PlayerServerSnapshot;
-  coinsGranted: number;
-  xpGranted: number;
-  idempotentReplay: boolean;
-}> {
+}): Promise<StoryCompleteResponse> {
   return apiJson('/api/economy/story-complete', {
     method: 'POST',
     body: JSON.stringify(params),
   });
+}
+
+export async function submitLeaderboardScore(params: {
+  levelId: string;
+  mode: 'story' | 'rescue';
+  runId?: string;
+}): Promise<{ entry: LeaderboardEntry }> {
+  return apiJson('/api/leaderboard', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function claimServerPendingRewards(
+  idempotencyKey = createIdempotencyKey('claim')
+): Promise<ClaimPendingRewardsResponse> {
+  return withTransientRetry(
+    () =>
+      apiJson<ClaimPendingRewardsResponse>('/api/economy/claim-pending-rewards', {
+        method: 'POST',
+        body: JSON.stringify({ idempotencyKey }),
+      }),
+    1
+  );
 }
 
 export async function claimServerDailyReward(): Promise<{

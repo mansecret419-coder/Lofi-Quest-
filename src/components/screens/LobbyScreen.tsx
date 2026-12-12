@@ -25,6 +25,12 @@ const STORY_BG = '/src/assets/images/story_day_backdrop_1796431188511.jpg';
 interface LobbyScreenProps {
   profile: PlayerProfile;
   liveSuiBalance: string | null;
+  pendingStoryRewardsCount?: number;
+  pendingCoins?: number;
+  pendingXp?: number;
+  claimingPending?: boolean;
+  claimRetryNeeded?: boolean;
+  onClaimPendingRewards?: () => void;
   onRename: (name: string) => void;
   onStartAdventure: () => void;
   onOpenWorldMap: () => void;
@@ -40,6 +46,12 @@ interface LobbyScreenProps {
 export function LobbyScreen({
   profile,
   liveSuiBalance,
+  pendingStoryRewardsCount = 0,
+  pendingCoins = 0,
+  pendingXp = 0,
+  claimingPending = false,
+  claimRetryNeeded = false,
+  onClaimPendingRewards,
   onRename,
   onStartAdventure,
   onOpenWorldMap,
@@ -188,6 +200,31 @@ export function LobbyScreen({
           <span className="mt-1 text-[10px] md:text-xs font-extrabold text-amber-200 text-stroke-dark tracking-wide">
             Choose Story or Rescue Mode
           </span>
+
+          {pendingStoryRewardsCount > 0 && onClaimPendingRewards && (
+            <button
+              type="button"
+              disabled={claimingPending}
+              onClick={() => {
+                soundFx.click();
+                onClaimPendingRewards();
+              }}
+              className={`mt-1.5 px-3 py-1.5 rounded-xl border-2 border-[#0b1c36] text-[11px] md:text-xs font-black text-slate-950 shadow-lg flex items-center gap-1.5 disabled:opacity-70 ${
+                claimRetryNeeded
+                  ? 'bg-amber-300 hover:bg-amber-200'
+                  : 'bg-amber-400/95 hover:bg-amber-300'
+              }`}
+            >
+              <Gift className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {claimingPending
+                  ? `Claiming ${pendingStoryRewardsCount} Pending Quest${pendingStoryRewardsCount === 1 ? '' : 's'}...`
+                  : claimRetryNeeded
+                  ? `Retry Claim +${pendingCoins} Coins • +${pendingXp} XP (${pendingStoryRewardsCount} Pending)`
+                  : `Claim +${pendingCoins} Coins • +${pendingXp} XP (${pendingStoryRewardsCount} Pending)`}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Mobile Portrait Compact Quick-Nav + Rewards Grid (< sm) */}

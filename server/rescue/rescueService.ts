@@ -1,39 +1,46 @@
 import crypto from 'crypto';
 import { verifyPersonalMessageSignature } from '@mysten/sui/verify';
-import { COSMETIC_CATALOG } from '../../src/data/cosmetics.ts';
-import { REQUIRED_RESCUED_NPC_IDS } from '../../src/data/frostpeakExpedition.ts';
-import { ALL_LEVELS, getLevelById } from '../../src/data/levels.ts';
-import type { AuthProviderType, InventoryItem } from '../../src/types/game.ts';
+import { COSMETIC_CATALOG } from '../../src/data/cosmetics';
+import { REQUIRED_RESCUED_NPC_IDS } from '../../src/data/frostpeakExpedition';
+import { ALL_LEVELS, getLevelById } from '../../src/data/levels';
+import { AuthProviderType, InventoryItem } from '../../src/types/game';
 import {
-  type PlayerServerSnapshot,
+  ActiveStoryRun,
+  ClaimedStoryReward,
+  ClaimPendingRewardsResponse,
+  PendingStoryReward,
+  PlayerServerSnapshot,
   RESCUE_AREA_ORDER,
   RESCUE_ATTEMPTS_PER_ENTRY,
   RESCUE_ENTRY_COST_COINS,
   RESCUE_EVENT_DURATION_HOURS,
   RESCUE_MAX_BACKPACK_SLOTS,
   RESCUE_MAX_HEARTS,
-  type RescueAreaId,
-  type RescueBackpackSlot,
-  type RescueDroppedItem,
-  type RescueEnterResponse,
-  type RescueEventStatus,
-  type RescueFailureResponse,
-  type RescueHeartUpdateResponse,
-  type RescueItemCategory,
-  type RescueJournalEntry,
-  type RescueRewardClaimResponse,
-  type RescueRunStartResponse,
-  type WalletAccountSummary,
-} from '../../src/types/rescue.ts';
-import type { RescueStorageRepository } from './repository.ts';
-import { getRescueRewardConfig } from './rewardConfig.ts';
+  RescueAreaId,
+  RescueBackpackSlot,
+  RescueDroppedItem,
+  RescueEnterResponse,
+  RescueEventStatus,
+  RescueFailureResponse,
+  RescueHeartUpdateResponse,
+  RescueItemCategory,
+  RescueJournalEntry,
+  RescueRewardClaimResponse,
+  RescueRunStartResponse,
+  StoryCompleteResponse,
+  StoryRunStartResponse,
+  VerifiedStoryRunSummary,
+  WalletAccountSummary,
+} from '../../src/types/rescue';
+import { RescueStorageRepository } from './repository';
+import { getRescueRewardConfig } from './rewardConfig';
 import {
-  type CoinLedgerReason,
+  CoinLedgerReason,
   createStorageError,
-  type PlayerServerRecord,
-  type RescueEventSchedule,
-  type RescueStatePatch,
-} from './types.ts';
+  PlayerServerRecord,
+  RescueEventSchedule,
+  RescueStatePatch,
+} from './types';
 
 export const DEFAULT_RESCUE_EVENT_ID = 'frostpeak-rescue-s1';
 const EVENT_TITLE = 'Frostpeak Blizzard Rescue';
@@ -42,6 +49,15 @@ const MAX_IDEMPOTENCY_KEYS = 200;
 const MAX_LEDGER_HISTORY = 250;
 const MAX_STAGE_PICKUP_COINS = 600;
 const MAX_SHARDS_PER_RUN = 15;
+// Exact verified scene pickup limits (StoryScene: 215, RescueScene: 355, SUI Shards: 1)
+const MAX_STAGE_COINS_STORY = 215;
+const MAX_STAGE_COINS_RESCUE = 355;
+const MAX_SUI_SHARDS_PER_RUN = 1;
+const STORY_RUN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const MIN_STORY_WIN_ELAPSED_MS = 8_000; // Physics fastest possible traverse at 265px/s is >9.6s
+const MIN_STORY_LOSS_ELAPSED_MS = 2_000; // 3 hearts with 1.15s invulnerability windows
+const MAX_COMPLETED_STORY_RUN_IDS = 200;
+const STORY_RUN_ID_RE = /^srun_[a-fA-F0-9]{16,64}$/;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const SUI_ADDR_RE = /^0x[a-fA-F0-9]{64}$/;
 const ORDERED_LEVEL_IDS = ALL_LEVELS.map((l) => l.id);
@@ -151,6 +167,53 @@ function sanitizeIdempotencyKey(raw: unknown, prefix = 'idem'): string {
   return `${prefix}:${cleaned}`;
 }
 
+const MAX_PENDING_STORY_REWARDS = 500;
+const MAX_CLAIMED_STORY_REWARDS = 1000;
+
+function computeLeaderboardScore(objectiveCount: number, coins: number, durationSec: number): number {
+  const timeBonus = Math.max(50, 600 - Math.round(durationSec) * 3);
+  return Math.round(objectiveCount * 500 + coins * 10 + timeBonus);
+}
+
+function summarizePendingRewards(pending: PendingStoryReward[] = []): {
+  totalPendingCoins: number;
+  totalPendingXp: number;
+} {
+  let totalPendingCoins = 0;
+  let totalPendingXp = 0;
+  for (const item of pending) {
+    totalPendingCoins += Math.max(0, Math.round(item.coinsPending));
+    totalPendingXp += Math.max(0, Math.round(item.xpPending));
+  }
+  return { totalPendingCoins, totalPendingXp };
+}
+
+function applyStoryWinRelic(inventory: InventoryItem[], mode: 'story' | 'rescue'): InventoryItem[] {
+  const rewardItemId = mode === 'story' ? 'ancient-frost-crystal' : 'village-warden-seal';
+  const rewardItemName = mode === 'story' ? 'Ancient Frost Crystal' : 'Village Warden Seal';
+  const rewardDesc =
+    mode === 'story'
+      ? 'Recovered from an ancient island crystal shrine.'
+      : 'Awarded by grateful island villagers after rescue.';
+
+  const existingItem = inventory.find((item) => item.id === rewardItemId);
+  return existingItem
+    ? inventory.map((item) =>
+        item.id === rewardItemId ? { ...item, quantity: item.quantity + 1 } : item
+      )
+    : [
+        ...inventory,
+        {
+          id: rewardItemId,
+          name: rewardItemName,
+          category: 'relic',
+          quantity: 1,
+          description: rewardDesc,
+          source: 'server',
+        },
+      ];
+}
+
 function hasSignificantProgress(record: PlayerServerRecord): boolean {
   return (
     record.coins > 0 ||
@@ -158,6 +221,7 @@ function hasSignificantProgress(record: PlayerServerRecord): boolean {
     record.level > 1 ||
     record.completedLevelIds.length > 0 ||
     record.suiShardsCollected > 0 ||
+    (record.pendingStoryRewards?.length ?? 0) > 0 ||
     record.rescue.entryPurchaseCount > 0 ||
     record.rescue.completedAreas.length > 0 ||
     record.rescue.claimedRewardKeys.length > 0
@@ -165,11 +229,16 @@ function hasSignificantProgress(record: PlayerServerRecord): boolean {
 }
 
 function summarizePlayer(record: PlayerServerRecord): WalletAccountSummary {
+  const pending = record.pendingStoryRewards || [];
+  const { totalPendingCoins, totalPendingXp } = summarizePendingRewards(pending);
   return {
     level: record.level,
     coins: record.coins,
     completedStages: record.completedLevelIds.length,
     rescueAttempts: record.rescue.rescueAttempts,
+    pendingCoins: totalPendingCoins,
+    pendingXp: totalPendingXp,
+    pendingQuests: pending.length,
   };
 }
 
@@ -210,6 +279,11 @@ export function createInitialPlayerRecord(
     ],
     claimedDailyDay: 0,
     lastDailyClaimDate: null,
+    pendingStoryRewards: [],
+    claimedStoryRewards: [],
+    activeStoryRun: null,
+    completedStoryRunIds: [],
+    lastVerifiedRunsByLevel: {},
     rescue: {
       activeEventId: eventId,
       rescueAttempts: 0,
@@ -256,6 +330,8 @@ export function toPlayerSnapshot(record: PlayerServerRecord): PlayerServerSnapsh
     inventory: record.inventory.map((i) => ({ ...i })),
     claimedDailyDay: record.claimedDailyDay,
     lastDailyClaimDate: record.lastDailyClaimDate,
+    pendingStoryRewards: (record.pendingStoryRewards || []).map((p) => ({ ...p })),
+    claimedStoryRewards: (record.claimedStoryRewards || []).map((c) => ({ ...c })),
     rescue: {
       ...record.rescue,
       unlockedAreas: [...record.rescue.unlockedAreas],
@@ -273,11 +349,7 @@ export function toPlayerSnapshot(record: PlayerServerRecord): PlayerServerSnapsh
 }
 
 export class RescueService {
-  private readonly repo: RescueStorageRepository;
-
-  constructor(repo: RescueStorageRepository) {
-    this.repo = repo;
-  }
+  constructor(private readonly repo: RescueStorageRepository) {}
 
   getStorageMetadata() {
     return this.repo.getStorageMetadata();
@@ -390,11 +462,19 @@ export class RescueService {
     return { player: toPlayerSnapshot(updated), event };
   }
 
-  async createWalletChallenge(addressRaw: string): Promise<{
+  async createWalletChallenge(
+    addressRaw: string,
+    requestingPlayerId: string
+  ): Promise<{
     challengeId: string;
     message: string;
     expiresAt: number;
   }> {
+    const cleanPlayerId = typeof requestingPlayerId === 'string' ? requestingPlayerId.trim() : '';
+    if (!cleanPlayerId) {
+      throw createStorageError('Active player session is required before wallet challenge.', 401, 'UNAUTHENTICATED');
+    }
+
     const address = typeof addressRaw === 'string' ? addressRaw.trim().toLowerCase() : '';
     if (!SUI_ADDR_RE.test(address)) {
       throw createStorageError('Invalid Sui wallet address.', 400, 'INVALID_WALLET');
@@ -407,6 +487,7 @@ export class RescueService {
     const message = [
       'LOFI QUEST Authentication',
       `Address: ${address}`,
+      `Session: ${cleanPlayerId}`,
       `Nonce: ${nonce}`,
       `Issued: ${new Date(now).toISOString()}`,
       'Purpose: Verify wallet ownership for off-chain game progress & Rescue Mode.',
@@ -414,6 +495,7 @@ export class RescueService {
 
     await this.repo.saveWalletChallenge({
       challengeId,
+      playerId: cleanPlayerId,
       address,
       message,
       expiresAt,
@@ -446,6 +528,12 @@ export class RescueService {
         switchedToExistingWallet: boolean;
       }
   > {
+    const requestingPlayerId =
+      typeof params.currentPlayerId === 'string' ? params.currentPlayerId.trim() : '';
+    if (!requestingPlayerId) {
+      throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
+    }
+
     const address = typeof params.address === 'string' ? params.address.trim().toLowerCase() : '';
     const signature = typeof params.signature === 'string' ? params.signature.trim() : '';
     if (!SUI_ADDR_RE.test(address) || !signature || signature.length > 2048) {
@@ -455,6 +543,13 @@ export class RescueService {
     const challenge = await this.repo.consumeWalletChallenge(params.challengeId);
     if (!challenge) {
       throw createStorageError('Wallet authentication challenge not found or already used.', 400, 'CHALLENGE_MISSING');
+    }
+    if (challenge.playerId !== requestingPlayerId) {
+      throw createStorageError(
+        'Wallet authentication challenge does not belong to the active session.',
+        403,
+        'CHALLENGE_SESSION_MISMATCH'
+      );
     }
     if (challenge.address !== address) {
       throw createStorageError('Challenge address mismatch.', 403, 'CHALLENGE_ADDRESS_MISMATCH');
@@ -565,18 +660,210 @@ export class RescueService {
     };
   }
 
+  async startStoryRun(
+    playerId: string,
+    levelId: string,
+    mode: 'story' | 'rescue'
+  ): Promise<StoryRunStartResponse> {
+    const levelExists = ALL_LEVELS.some((l) => l.id === levelId);
+    if (!levelExists) {
+      throw createStorageError('Unknown levelId.', 400, 'INVALID_LEVEL');
+    }
+    const levelCfg = getLevelById(levelId);
+    if (mode !== levelCfg.mode) {
+      throw createStorageError('Level mode mismatch.', 400, 'MODE_MISMATCH');
+    }
+
+    return this.repo.mutatePlayerAtomic<StoryRunStartResponse>(playerId, (cur) => {
+      if (!isLevelPlayableServer(cur.completedLevelIds, levelCfg.id)) {
+        throw createStorageError('Stage is not unlocked yet.', 403, 'LEVEL_LOCKED');
+      }
+
+      const nowMs = Date.now();
+      const activeStoryRun: ActiveStoryRun = {
+        runId: `srun_${crypto.randomUUID().replace(/-/g, '')}`,
+        levelId: levelCfg.id,
+        mode: levelCfg.mode,
+        startedAt: new Date(nowMs).toISOString(),
+        startedAtMs: nowMs,
+        expiresAtMs: nowMs + STORY_RUN_TTL_MS,
+      };
+
+      const next: PlayerServerRecord = {
+        ...cur,
+        activeStoryRun,
+        updatedAt: new Date(nowMs).toISOString(),
+      };
+
+      return {
+        next,
+        result: {
+          ok: true,
+          runId: activeStoryRun.runId,
+          levelId: activeStoryRun.levelId,
+          mode: activeStoryRun.mode,
+          startedAt: activeStoryRun.startedAt,
+          expiresAt: new Date(activeStoryRun.expiresAtMs).toISOString(),
+        },
+      };
+    });
+  }
+
+  private validateAndConsumeStoryRun(
+    cur: PlayerServerRecord,
+    levelCfg: ReturnType<typeof getLevelById>,
+    payload: {
+      storyRunId?: string;
+      mode: 'story' | 'rescue';
+      won: boolean;
+      stageCoins: number;
+      suiShardsEarned: number;
+      durationSec: number;
+    },
+    requireServerRun: boolean
+  ): {
+    boundedStageCoins: number;
+    boundedShards: number;
+    authoritativeDurationSec: number;
+    verifiedRunId: string | undefined;
+    nextActiveStoryRun: ActiveStoryRun | null | undefined;
+    nextCompletedStoryRunIds: string[] | undefined;
+  } {
+    const rawDuration = Math.round(Number(payload.durationSec));
+    if (!Number.isFinite(rawDuration) || rawDuration < 1 || rawDuration > 36_000) {
+      throw createStorageError('Invalid run duration.', 400, 'INVALID_DURATION');
+    }
+
+    const rawRunId = typeof payload.storyRunId === 'string' ? payload.storyRunId.trim() : '';
+    const enforceRun = requireServerRun || rawRunId.length > 0;
+
+    if (!enforceRun) {
+      const rawStageCoins = Number(payload.stageCoins ?? 0);
+      const boundedStageCoins = Number.isFinite(rawStageCoins)
+        ? Math.max(0, Math.min(MAX_STAGE_PICKUP_COINS, Math.round(rawStageCoins)))
+        : 0;
+      const rawShards = Number(payload.suiShardsEarned ?? 0);
+      const boundedShards = Number.isFinite(rawShards)
+        ? Math.max(0, Math.min(MAX_SHARDS_PER_RUN, Math.round(rawShards)))
+        : 0;
+      return {
+        boundedStageCoins,
+        boundedShards,
+        authoritativeDurationSec: rawDuration,
+        verifiedRunId: undefined,
+        nextActiveStoryRun: cur.activeStoryRun,
+        nextCompletedStoryRunIds: cur.completedStoryRunIds,
+      };
+    }
+
+    if (!STORY_RUN_ID_RE.test(rawRunId)) {
+      throw createStorageError('Invalid or missing server stage runId.', 400, 'INVALID_STORY_RUN_ID');
+    }
+
+    const completedRuns = cur.completedStoryRunIds || [];
+    if (completedRuns.includes(rawRunId)) {
+      throw createStorageError('This run has already been completed and recorded.', 409, 'STORY_RUN_ALREADY_COMPLETED');
+    }
+
+    const activeRun = cur.activeStoryRun;
+    if (!activeRun || activeRun.runId !== rawRunId) {
+      throw createStorageError(
+        'No matching active stage run was found on the server. Restart the stage to begin a tracked run.',
+        400,
+        'STORY_RUN_NOT_FOUND'
+      );
+    }
+
+    if (activeRun.levelId !== levelCfg.id || activeRun.mode !== payload.mode) {
+      throw createStorageError('Stage run does not match the submitted level or mode.', 400, 'STORY_RUN_MISMATCH');
+    }
+
+    const nowMs = Date.now();
+    if (nowMs > activeRun.expiresAtMs) {
+      throw createStorageError('Stage run expired before completion. Please replay the stage.', 400, 'STORY_RUN_EXPIRED');
+    }
+
+    const serverElapsedMs = nowMs - activeRun.startedAtMs;
+    const minElapsedMs = payload.won ? MIN_STORY_WIN_ELAPSED_MS : MIN_STORY_LOSS_ELAPSED_MS;
+    const minClientDurationSec = payload.won ? 7 : 1;
+    const maxAllowedClientDurationSec = Math.ceil(Math.max(0, serverElapsedMs) / 1000) + 10;
+    if (
+      serverElapsedMs < minElapsedMs ||
+      rawDuration < minClientDurationSec ||
+      rawDuration > maxAllowedClientDurationSec
+    ) {
+      throw createStorageError(
+        'Run completion timing failed server validation.',
+        400,
+        'RUN_TIMING_INVALID'
+      );
+    }
+
+    const maxStageCoins =
+      levelCfg.mode === 'story' ? MAX_STAGE_COINS_STORY : MAX_STAGE_COINS_RESCUE;
+    const rawStageCoins = Number(payload.stageCoins ?? 0);
+    if (
+      !Number.isFinite(rawStageCoins) ||
+      !Number.isInteger(rawStageCoins) ||
+      rawStageCoins < 0 ||
+      rawStageCoins > maxStageCoins
+    ) {
+      throw createStorageError(
+        `Stage coin pickup count exceeds maximum possible pickups (${maxStageCoins}) for this stage.`,
+        400,
+        'INVALID_REWARD_EVIDENCE'
+      );
+    }
+
+    const rawShards = Number(payload.suiShardsEarned ?? 0);
+    if (
+      !Number.isFinite(rawShards) ||
+      !Number.isInteger(rawShards) ||
+      rawShards < 0 ||
+      rawShards > MAX_SUI_SHARDS_PER_RUN
+    ) {
+      throw createStorageError(
+        `Stage Sui shard count exceeds maximum possible pickups (${MAX_SUI_SHARDS_PER_RUN}) for this stage.`,
+        400,
+        'INVALID_REWARD_EVIDENCE'
+      );
+    }
+
+    const authoritativeDurationSec = Math.max(
+      rawDuration,
+      Math.max(minClientDurationSec, Math.floor(serverElapsedMs / 1000))
+    );
+
+    return {
+      boundedStageCoins: rawStageCoins,
+      boundedShards: rawShards,
+      authoritativeDurationSec,
+      verifiedRunId: rawRunId,
+      nextActiveStoryRun: null,
+      nextCompletedStoryRunIds: [...completedRuns, rawRunId].slice(-MAX_COMPLETED_STORY_RUN_IDS),
+    };
+  }
+
   async recordStoryComplete(
     playerId: string,
     payload: {
       idempotencyKey: string;
+      storyRunId?: string;
       levelId: string;
       mode: 'story' | 'rescue';
       won: boolean;
       stageCoins: number;
       suiShardsEarned: number;
       durationSec: number;
-    }
-  ): Promise<{ player: PlayerServerSnapshot; coinsGranted: number; xpGranted: number; idempotentReplay: boolean }> {
+    },
+    opts: { requireServerRun?: boolean } = {}
+  ): Promise<{
+    player: PlayerServerSnapshot;
+    coinsGranted: number;
+    xpGranted: number;
+    idempotentReplay: boolean;
+    storyRunId?: string;
+  }> {
     const idemKey = sanitizeIdempotencyKey(payload.idempotencyKey, 'story');
     const levelExists = ALL_LEVELS.some((l) => l.id === payload.levelId);
     if (!levelExists) {
@@ -587,28 +874,19 @@ export class RescueService {
       throw createStorageError('Level mode mismatch.', 400, 'MODE_MISMATCH');
     }
 
-    const durationSec = Math.round(Number(payload.durationSec));
-    if (!Number.isFinite(durationSec) || durationSec < 1 || durationSec > 36_000) {
-      throw createStorageError('Invalid run duration.', 400, 'INVALID_DURATION');
-    }
-
-    const rawStageCoins = Number(payload.stageCoins ?? 0);
-    const boundedStageCoins = Number.isFinite(rawStageCoins)
-      ? Math.max(0, Math.min(MAX_STAGE_PICKUP_COINS, Math.round(rawStageCoins)))
-      : 0;
-    const rawShards = Number(payload.suiShardsEarned ?? 0);
-    const boundedShards = Number.isFinite(rawShards)
-      ? Math.max(0, Math.min(MAX_SHARDS_PER_RUN, Math.round(rawShards)))
-      : 0;
-
     return this.repo.mutatePlayerAtomic<{
       player: PlayerServerSnapshot;
       coinsGranted: number;
       xpGranted: number;
       idempotentReplay: boolean;
+      storyRunId?: string;
     }>(playerId, (cur) => {
       if (cur.processedIdempotencyKeys.includes(idemKey)) {
-        const cached = (cur.idempotentOutcomes[idemKey] as { coinsGranted: number; xpGranted: number }) || {
+        const cached = (cur.idempotentOutcomes[idemKey] as {
+          coinsGranted: number;
+          xpGranted: number;
+          storyRunId?: string;
+        }) || {
           coinsGranted: 0,
           xpGranted: 0,
         };
@@ -619,6 +897,7 @@ export class RescueService {
             coinsGranted: cached.coinsGranted,
             xpGranted: cached.xpGranted,
             idempotentReplay: true,
+            ...(cached.storyRunId ? { storyRunId: cached.storyRunId } : {}),
           },
         };
       }
@@ -627,47 +906,60 @@ export class RescueService {
         throw createStorageError('Stage is not unlocked yet.', 403, 'LEVEL_LOCKED');
       }
 
+      const validated = this.validateAndConsumeStoryRun(
+        cur,
+        levelCfg,
+        payload,
+        Boolean(opts.requireServerRun)
+      );
+
       const bonusCoins = payload.won ? levelCfg.rewardCoins : 0;
-      const coinsGranted = bonusCoins + boundedStageCoins;
+      const coinsGranted = bonusCoins + validated.boundedStageCoins;
       const xpGranted = payload.won
-        ? levelCfg.rewardXp + Math.round(boundedStageCoins * 0.2)
-        : Math.max(15, Math.round(boundedStageCoins * 0.15));
+        ? levelCfg.rewardXp + Math.round(validated.boundedStageCoins * 0.2)
+        : Math.max(15, Math.round(validated.boundedStageCoins * 0.15));
 
       let next = applyXpAndCoins(cur, xpGranted, coinsGranted, 'story_complete', levelCfg.id);
-      next.suiShardsCollected += boundedShards;
+      next.suiShardsCollected += validated.boundedShards;
+      next.activeStoryRun = validated.nextActiveStoryRun ?? null;
+      if (validated.nextCompletedStoryRunIds) {
+        next.completedStoryRunIds = validated.nextCompletedStoryRunIds;
+      }
 
       if (payload.won) {
         const completedSet = new Set([...next.completedLevelIds, levelCfg.id]);
         next.completedLevelIds = Array.from(completedSet);
         next.unlockedLevelIds = computeUnlockedLevelIds(next.completedLevelIds);
+        next.inventory = applyStoryWinRelic(next.inventory, levelCfg.mode);
 
-        const rewardItemId = levelCfg.mode === 'story' ? 'ancient-frost-crystal' : 'village-warden-seal';
-        const rewardItemName = levelCfg.mode === 'story' ? 'Ancient Frost Crystal' : 'Village Warden Seal';
-        const rewardDesc =
-          levelCfg.mode === 'story'
-            ? 'Recovered from an ancient island crystal shrine.'
-            : 'Awarded by grateful island villagers after rescue.';
-
-        const existingItem = next.inventory.find((item) => item.id === rewardItemId);
-        const nextInventory: InventoryItem[] = existingItem
-          ? next.inventory.map((item) =>
-              item.id === rewardItemId ? { ...item, quantity: item.quantity + 1 } : item
-            )
-          : [
-              ...next.inventory,
-              {
-                id: rewardItemId,
-                name: rewardItemName,
-                category: 'relic',
-                quantity: 1,
-                description: rewardDesc,
-                source: 'server',
-              },
-            ];
-        next.inventory = nextInventory;
+        if (validated.verifiedRunId) {
+          const summary: VerifiedStoryRunSummary = {
+            runId: validated.verifiedRunId,
+            levelId: levelCfg.id,
+            mode: levelCfg.mode,
+            coins: coinsGranted,
+            durationSec: validated.authoritativeDurationSec,
+            objectiveCount: levelCfg.objectiveTotal,
+            score: computeLeaderboardScore(
+              levelCfg.objectiveTotal,
+              coinsGranted,
+              validated.authoritativeDurationSec
+            ),
+            completedAt: new Date().toISOString(),
+            submittedToLeaderboard: false,
+          };
+          next.lastVerifiedRunsByLevel = {
+            ...(next.lastVerifiedRunsByLevel || {}),
+            [levelCfg.id]: summary,
+          };
+        }
       }
 
-      next = recordIdempotency(next, idemKey, { coinsGranted, xpGranted });
+      next = recordIdempotency(next, idemKey, {
+        coinsGranted,
+        xpGranted,
+        ...(validated.verifiedRunId ? { storyRunId: validated.verifiedRunId } : {}),
+      });
 
       return {
         next,
@@ -676,6 +968,427 @@ export class RescueService {
           coinsGranted,
           xpGranted,
           idempotentReplay: false,
+          ...(validated.verifiedRunId ? { storyRunId: validated.verifiedRunId } : {}),
+        },
+      };
+    });
+  }
+
+  async recordPendingStoryReward(
+    playerId: string,
+    payload: {
+      idempotencyKey: string;
+      storyRunId?: string;
+      levelId: string;
+      mode: 'story' | 'rescue';
+      won: boolean;
+      stageCoins: number;
+      suiShardsEarned: number;
+      durationSec: number;
+    },
+    opts: { requireServerRun?: boolean } = {}
+  ): Promise<StoryCompleteResponse> {
+    const idemKey = sanitizeIdempotencyKey(payload.idempotencyKey, 'story');
+    const levelExists = ALL_LEVELS.some((l) => l.id === payload.levelId);
+    if (!levelExists) {
+      throw createStorageError('Unknown levelId.', 400, 'INVALID_LEVEL');
+    }
+    const levelCfg = getLevelById(payload.levelId);
+    if (payload.mode !== levelCfg.mode) {
+      throw createStorageError('Level mode mismatch.', 400, 'MODE_MISMATCH');
+    }
+
+    return this.repo.mutatePlayerAtomic<StoryCompleteResponse>(playerId, (cur) => {
+      const existingPendingList = cur.pendingStoryRewards || [];
+      const existingClaimedList = cur.claimedStoryRewards || [];
+
+      const alreadyPending = existingPendingList.find((p) => p.idempotencyKey === idemKey);
+      if (alreadyPending) {
+        const totals = summarizePendingRewards(existingPendingList);
+        const cachedOutcome =
+          (cur.idempotentOutcomes[idemKey] as { storyRunId?: string } | undefined) || {};
+        return {
+          next: cur,
+          result: {
+            status: 'pending_auth',
+            player: toPlayerSnapshot(cur),
+            coinsGranted: 0,
+            xpGranted: 0,
+            idempotentReplay: true,
+            ...(cachedOutcome.storyRunId ? { storyRunId: cachedOutcome.storyRunId } : {}),
+            pendingReward: { ...alreadyPending },
+            pendingRewards: existingPendingList.map((p) => ({ ...p })),
+            ...totals,
+          },
+        };
+      }
+
+      const alreadyClaimed = existingClaimedList.find((c) => c.idempotencyKey === idemKey);
+      if (alreadyClaimed) {
+        const totals = summarizePendingRewards(existingPendingList);
+        return {
+          next: cur,
+          result: {
+            status: 'claimed',
+            player: toPlayerSnapshot(cur),
+            coinsGranted: alreadyClaimed.coinsGranted,
+            xpGranted: alreadyClaimed.xpGranted,
+            idempotentReplay: true,
+            pendingRewards: existingPendingList.map((p) => ({ ...p })),
+            ...totals,
+          },
+        };
+      }
+
+      if (cur.processedIdempotencyKeys.includes(idemKey)) {
+        const cached =
+          (cur.idempotentOutcomes[idemKey] as {
+            coinsGranted?: number;
+            xpGranted?: number;
+            storyRunId?: string;
+          }) || {};
+        const totals = summarizePendingRewards(existingPendingList);
+        return {
+          next: cur,
+          result: {
+            status: 'pending_auth',
+            player: toPlayerSnapshot(cur),
+            coinsGranted: Number(cached.coinsGranted ?? 0),
+            xpGranted: Number(cached.xpGranted ?? 0),
+            idempotentReplay: true,
+            ...(cached.storyRunId ? { storyRunId: cached.storyRunId } : {}),
+            pendingRewards: existingPendingList.map((p) => ({ ...p })),
+            ...totals,
+          },
+        };
+      }
+
+      if (!isLevelPlayableServer(cur.completedLevelIds, levelCfg.id)) {
+        throw createStorageError('Stage is not unlocked yet.', 403, 'LEVEL_LOCKED');
+      }
+
+      if (existingPendingList.length >= MAX_PENDING_STORY_REWARDS) {
+        throw createStorageError(
+          `Pending rewards storage limit (${MAX_PENDING_STORY_REWARDS}) reached. Sign in and claim your pending rewards before recording more.`,
+          409,
+          'PENDING_REWARDS_LIMIT_REACHED'
+        );
+      }
+
+      const validated = this.validateAndConsumeStoryRun(
+        cur,
+        levelCfg,
+        payload,
+        Boolean(opts.requireServerRun)
+      );
+
+      const bonusCoins = payload.won ? levelCfg.rewardCoins : 0;
+      const coinsPending = bonusCoins + validated.boundedStageCoins;
+      const xpPending = payload.won
+        ? levelCfg.rewardXp + Math.round(validated.boundedStageCoins * 0.2)
+        : Math.max(15, Math.round(validated.boundedStageCoins * 0.15));
+
+      const pendingReward: PendingStoryReward = {
+        rewardId: `rew_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        idempotencyKey: idemKey,
+        levelId: levelCfg.id,
+        levelCode: levelCfg.code,
+        levelTitle: levelCfg.title,
+        mode: levelCfg.mode,
+        won: payload.won,
+        coinsPending,
+        xpPending,
+        suiShardsPending: validated.boundedShards,
+        durationSec: validated.authoritativeDurationSec,
+        completedAt: new Date().toISOString(),
+      };
+
+      const nextPendingList = [...existingPendingList, pendingReward];
+      let nextCompleted = [...cur.completedLevelIds];
+      if (payload.won) {
+        nextCompleted = Array.from(new Set([...cur.completedLevelIds, levelCfg.id]));
+      }
+
+      let nextLastVerified = cur.lastVerifiedRunsByLevel;
+      if (payload.won && validated.verifiedRunId) {
+        nextLastVerified = {
+          ...(cur.lastVerifiedRunsByLevel || {}),
+          [levelCfg.id]: {
+            runId: validated.verifiedRunId,
+            levelId: levelCfg.id,
+            mode: levelCfg.mode,
+            coins: coinsPending,
+            durationSec: validated.authoritativeDurationSec,
+            objectiveCount: levelCfg.objectiveTotal,
+            score: computeLeaderboardScore(
+              levelCfg.objectiveTotal,
+              coinsPending,
+              validated.authoritativeDurationSec
+            ),
+            completedAt: pendingReward.completedAt,
+            submittedToLeaderboard: false,
+          },
+        };
+      }
+
+      let next: PlayerServerRecord = {
+        ...cur,
+        completedLevelIds: nextCompleted,
+        unlockedLevelIds: computeUnlockedLevelIds(nextCompleted),
+        pendingStoryRewards: nextPendingList,
+        activeStoryRun: validated.nextActiveStoryRun ?? null,
+        ...(validated.nextCompletedStoryRunIds
+          ? { completedStoryRunIds: validated.nextCompletedStoryRunIds }
+          : {}),
+        ...(nextLastVerified ? { lastVerifiedRunsByLevel: nextLastVerified } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      next = recordIdempotency(next, idemKey, {
+        status: 'pending_auth',
+        rewardId: pendingReward.rewardId,
+        coinsGranted: 0,
+        xpGranted: 0,
+        ...(validated.verifiedRunId ? { storyRunId: validated.verifiedRunId } : {}),
+      });
+
+      const totals = summarizePendingRewards(nextPendingList);
+      return {
+        next,
+        result: {
+          status: 'pending_auth',
+          player: toPlayerSnapshot(next),
+          coinsGranted: 0,
+          xpGranted: 0,
+          idempotentReplay: false,
+          ...(validated.verifiedRunId ? { storyRunId: validated.verifiedRunId } : {}),
+          pendingReward,
+          pendingRewards: nextPendingList.map((p) => ({ ...p })),
+          ...totals,
+        },
+      };
+    });
+  }
+
+  async consumeVerifiedLeaderboardRun(
+    playerId: string,
+    params: {
+      levelId: string;
+      mode: 'story' | 'rescue';
+      runId?: string;
+    }
+  ): Promise<{
+    runId: string;
+    playerName: string;
+    authType: AuthProviderType;
+    levelId: string;
+    mode: 'story' | 'rescue';
+    coins: number;
+    durationSec: number;
+    objectiveCount: number;
+    score: number;
+  }> {
+    const levelExists = ALL_LEVELS.some((l) => l.id === params.levelId);
+    if (!levelExists) {
+      throw createStorageError('Invalid levelId.', 400, 'INVALID_LEVEL');
+    }
+    const levelCfg = getLevelById(params.levelId);
+    if (params.mode !== levelCfg.mode) {
+      throw createStorageError('Invalid mode for this level.', 400, 'MODE_MISMATCH');
+    }
+
+    return this.repo.mutatePlayerAtomic(playerId, (cur) => {
+      const verified = cur.lastVerifiedRunsByLevel?.[levelCfg.id];
+      if (!verified || verified.mode !== levelCfg.mode) {
+        throw createStorageError(
+          'Complete this stage in a verified server run before posting to the leaderboard.',
+          403,
+          'LEADERBOARD_UNVERIFIED_RUN'
+        );
+      }
+
+      const requestedRunId = typeof params.runId === 'string' ? params.runId.trim() : '';
+      if (requestedRunId && verified.runId !== requestedRunId) {
+        throw createStorageError(
+          'Leaderboard submission runId does not match your latest verified stage completion.',
+          403,
+          'LEADERBOARD_RUN_MISMATCH'
+        );
+      }
+
+      if (verified.submittedToLeaderboard) {
+        throw createStorageError(
+          'This run score has already been submitted to the leaderboard.',
+          409,
+          'LEADERBOARD_DUPLICATE_RUN'
+        );
+      }
+
+      const nextVerified: VerifiedStoryRunSummary = {
+        ...verified,
+        submittedToLeaderboard: true,
+      };
+      const next: PlayerServerRecord = {
+        ...cur,
+        lastVerifiedRunsByLevel: {
+          ...(cur.lastVerifiedRunsByLevel || {}),
+          [levelCfg.id]: nextVerified,
+        },
+        updatedAt: new Date().toISOString(),
+      };
+
+      return {
+        next,
+        result: {
+          runId: verified.runId,
+          playerName: cur.name,
+          authType: cur.authProvider,
+          levelId: verified.levelId,
+          mode: verified.mode,
+          coins: verified.coins,
+          durationSec: verified.durationSec,
+          objectiveCount: verified.objectiveCount,
+          score: verified.score,
+        },
+      };
+    });
+  }
+
+  async claimPendingStoryRewards(
+    playerId: string,
+    options: { idempotencyKey?: string } = {}
+  ): Promise<ClaimPendingRewardsResponse> {
+    const claimIdemKey = options.idempotencyKey
+      ? sanitizeIdempotencyKey(options.idempotencyKey, 'claim')
+      : null;
+
+    return this.repo.mutatePlayerAtomic<ClaimPendingRewardsResponse>(playerId, (cur) => {
+      if (cur.authProvider === 'guest') {
+        throw createStorageError(
+          'Sign in with an authenticated account before claiming pending Story Mode rewards.',
+          401,
+          'AUTH_REQUIRED'
+        );
+      }
+
+      if (claimIdemKey && cur.processedIdempotencyKeys.includes(claimIdemKey)) {
+        const cached = (cur.idempotentOutcomes[claimIdemKey] as Partial<ClaimPendingRewardsResponse>) || {};
+        return {
+          next: cur,
+          result: {
+            ok: true,
+            idempotentReplay: true,
+            claimedCount: Number(cached.claimedCount ?? 0),
+            coinsGranted: Number(cached.coinsGranted ?? 0),
+            xpGranted: Number(cached.xpGranted ?? 0),
+            suiShardsGranted: Number(cached.suiShardsGranted ?? 0),
+            claimedRewards: Array.isArray(cached.claimedRewards) ? cached.claimedRewards : [],
+            remainingPendingRewards: (cur.pendingStoryRewards || []).map((p) => ({ ...p })),
+            player: toPlayerSnapshot(cur),
+          },
+        };
+      }
+
+      const existingPending = cur.pendingStoryRewards || [];
+      const existingClaimed = cur.claimedStoryRewards || [];
+      const claimedKeys = new Set(existingClaimed.map((c) => c.idempotencyKey));
+      const claimedRewardIds = new Set(existingClaimed.map((c) => c.rewardId));
+
+      const eligible = existingPending.filter(
+        (p) => !claimedKeys.has(p.idempotencyKey) && !claimedRewardIds.has(p.rewardId)
+      );
+
+      if (eligible.length === 0) {
+        const cleaned =
+          existingPending.length > 0
+            ? { ...cur, pendingStoryRewards: [], updatedAt: new Date().toISOString() }
+            : cur;
+        return {
+          next: cleaned,
+          result: {
+            ok: true,
+            idempotentReplay: false,
+            claimedCount: 0,
+            coinsGranted: 0,
+            xpGranted: 0,
+            suiShardsGranted: 0,
+            claimedRewards: [],
+            remainingPendingRewards: [],
+            player: toPlayerSnapshot(cleaned),
+          },
+        };
+      }
+
+      let next: PlayerServerRecord = { ...cur };
+      let totalCoinsGranted = 0;
+      let totalXpGranted = 0;
+      let totalShardsGranted = 0;
+      const newlyClaimed: ClaimedStoryReward[] = [];
+      const nowIso = new Date().toISOString();
+
+      for (const item of eligible) {
+        const levelExists = ALL_LEVELS.some((l) => l.id === item.levelId);
+        if (!levelExists) continue;
+        const levelCfg = getLevelById(item.levelId);
+
+        const safeCoins = Math.max(0, Math.round(item.coinsPending));
+        const safeXp = Math.max(0, Math.round(item.xpPending));
+        const safeShards = Math.max(0, Math.round(item.suiShardsPending));
+
+        next = applyXpAndCoins(next, safeXp, safeCoins, 'story_complete', levelCfg.id);
+        next.suiShardsCollected += safeShards;
+
+        if (item.won) {
+          const completedSet = new Set([...next.completedLevelIds, levelCfg.id]);
+          next.completedLevelIds = Array.from(completedSet);
+          next.unlockedLevelIds = computeUnlockedLevelIds(next.completedLevelIds);
+          next.inventory = applyStoryWinRelic(next.inventory, levelCfg.mode);
+        }
+
+        totalCoinsGranted += safeCoins;
+        totalXpGranted += safeXp;
+        totalShardsGranted += safeShards;
+
+        newlyClaimed.push({
+          rewardId: item.rewardId,
+          idempotencyKey: item.idempotencyKey,
+          levelId: levelCfg.id,
+          mode: levelCfg.mode,
+          won: item.won,
+          coinsGranted: safeCoins,
+          xpGranted: safeXp,
+          suiShardsGranted: safeShards,
+          claimedAt: nowIso,
+          claimedByPlayerId: next.playerId,
+        });
+      }
+
+      next = {
+        ...next,
+        pendingStoryRewards: [],
+        claimedStoryRewards: [...existingClaimed, ...newlyClaimed].slice(-MAX_CLAIMED_STORY_REWARDS),
+        updatedAt: nowIso,
+      };
+
+      const resultSummary = {
+        claimedCount: newlyClaimed.length,
+        coinsGranted: totalCoinsGranted,
+        xpGranted: totalXpGranted,
+        suiShardsGranted: totalShardsGranted,
+        claimedRewards: newlyClaimed,
+      };
+
+      if (claimIdemKey) {
+        next = recordIdempotency(next, claimIdemKey, resultSummary);
+      }
+
+      return {
+        next,
+        result: {
+          ok: true,
+          idempotentReplay: false,
+          ...resultSummary,
+          remainingPendingRewards: [],
+          player: toPlayerSnapshot(next),
         },
       };
     });

@@ -15,42 +15,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
-
-interface StoredLeaderboardEntry {
-  id: string;
-  playerName: string;
-  mode: 'story' | 'rescue';
-  levelId: string;
-  score: number;
-  durationSec: number;
-  coins: number;
-  authType: 'guest' | 'google' | 'apple' | 'wallet';
-  verification: 'Offchain Verified';
-  createdAt: string;
-}
-
 const LEADERBOARD_FILE = '/tmp/lofi-quest-leaderboard.json';
-let leaderboardEntries: StoredLeaderboardEntry[] = [];
-
-try {
-  if (fs.existsSync(LEADERBOARD_FILE)) {
-    const raw = fs.readFileSync(LEADERBOARD_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      leaderboardEntries = parsed.slice(0, 100);
-    }
-  }
-} catch {
-  leaderboardEntries = [];
-}
-
-function saveLeaderboard() {
-  try {
-    fs.writeFileSync(LEADERBOARD_FILE, JSON.stringify(leaderboardEntries, null, 2), 'utf8');
-  } catch {
-    // Non-fatal in ephemeral containers
-  }
-}
 
 // Simple per-IP sliding-window rate limiter
 const rateBuckets = new Map<string, number[]>();
@@ -150,6 +115,7 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '64kb' }));
 
   const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim();
@@ -169,7 +135,7 @@ async function startServer() {
   // Temporary Phase 2 Express file-backed repository (development only; behind clean interface)
   const rescueRepo = new FileRescueStorageRepository();
   const rescueService = new RescueService(rescueRepo);
-  app.use('/api', createRescueRouter(rescueService));
+  app.use('/api', createRescueRouter(rescueService, { leaderboardFilePath: LEADERBOARD_FILE }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'lofi-quest', timestamp: new Date().toISOString() });
@@ -177,80 +143,6 @@ async function startServer() {
 
   app.get('/api/config-status', (_req, res) => {
     res.json(getConfigStatus());
-  });
-
-  app.get('/api/leaderboard', (req, res) => {
-    const modeFilter = req.query.mode;
-    const filtered =
-      modeFilter === 'story' || modeFilter === 'rescue'
-        ? leaderboardEntries.filter((entry) => entry.mode === modeFilter)
-        : leaderboardEntries;
-    res.json({
-      verification: 'Offchain Verified',
-      entries: filtered.slice(0, 25),
-    });
-  });
-
-  app.post('/api/leaderboard', (req, res) => {
-    const clientIp = req.ip || 'unknown';
-    if (isRateLimited(`lb:${clientIp}`, 20, 60_000)) {
-      res.status(429).json({ error: 'Too many score submissions. Please wait a moment.' });
-      return;
-    }
-
-    const body = req.body as Record<string, unknown>;
-    const mode = body?.mode;
-    const levelId = typeof body?.levelId === 'string' ? body.levelId.slice(0, 40) : '';
-    const coins = Number(body?.coins);
-    const durationSec = Number(body?.durationSec);
-    const objectiveCount = Number(body?.objectiveCount);
-    const authType = body?.authType;
-
-    if (mode !== 'story' && mode !== 'rescue') {
-      res.status(400).json({ error: 'Invalid mode.' });
-      return;
-    }
-    if (!levelId || !/^[a-z0-9_-]+$/i.test(levelId)) {
-      res.status(400).json({ error: 'Invalid levelId.' });
-      return;
-    }
-    if (!Number.isFinite(coins) || coins < 0 || coins > 100_000) {
-      res.status(400).json({ error: 'Invalid coin amount.' });
-      return;
-    }
-    if (!Number.isFinite(durationSec) || durationSec < 1 || durationSec > 36_000) {
-      res.status(400).json({ error: 'Invalid duration.' });
-      return;
-    }
-    if (!Number.isFinite(objectiveCount) || objectiveCount < 1 || objectiveCount > 20) {
-      res.status(400).json({ error: 'Invalid objective count.' });
-      return;
-    }
-
-    const safeAuth =
-      authType === 'google' || authType === 'apple' || authType === 'wallet' ? authType : 'guest';
-    const timeBonus = Math.max(50, 600 - Math.round(durationSec) * 3);
-    const score = Math.round(objectiveCount * 500 + coins * 10 + timeBonus);
-
-    const entry: StoredLeaderboardEntry = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      playerName: sanitizeName(body?.playerName),
-      mode,
-      levelId,
-      score,
-      durationSec: Math.round(durationSec),
-      coins: Math.round(coins),
-      authType: safeAuth,
-      verification: 'Offchain Verified',
-      createdAt: new Date().toISOString(),
-    };
-
-    leaderboardEntries = [...leaderboardEntries, entry]
-      .sort((a, b) => b.score - a.score || a.durationSec - b.durationSec)
-      .slice(0, 100);
-    saveLeaderboard();
-
-    res.status(201).json({ entry });
   });
 
   app.post('/api/sponsor', (req, res) => {

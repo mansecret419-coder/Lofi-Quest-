@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { COSMETIC_CATALOG } from '../../data/cosmetics';
 import { ISLANDS } from '../../data/levels';
+import { submitLeaderboardScore } from '../../services/rescue/rescueApi';
 import { getNextLevelAfter, isLevelUnlocked } from '../../services/storage/gameSave';
 import { PlayerProfile, RunResult, RunSyncStatus } from '../../types/game';
 import { LevelConfig } from '../../types/levels';
@@ -30,6 +31,8 @@ interface ResultsModalProps {
   result: RunResult;
   profile: PlayerProfile;
   runSyncStatus?: RunSyncStatus;
+  onClaimRewards?: () => void;
+  onContinueAsGuest?: () => void;
   onRetrySync?: () => void;
   onRetry: () => void;
   onNextLevel?: (level: LevelConfig) => void;
@@ -42,6 +45,8 @@ export function ResultsModal({
   result,
   profile,
   runSyncStatus,
+  onClaimRewards,
+  onContinueAsGuest,
   onRetrySync,
   onRetry,
   onNextLevel,
@@ -52,34 +57,25 @@ export function ResultsModal({
   const [submitting, setSubmitting] = useState(false);
   const [submittedMsg, setSubmittedMsg] = useState<string | null>(null);
 
+  const canPostLeaderboard =
+    result.won &&
+    (runSyncStatus?.state === 'synced' ||
+      runSyncStatus?.state === 'pending_claim' ||
+      runSyncStatus?.state === 'claim_retry');
+
   const handleSubmitLeaderboard = async () => {
+    if (!canPostLeaderboard) return;
     soundFx.click();
     setSubmitting(true);
     try {
-      const res = await fetch('/api/leaderboard', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'LofiQuest',
-        },
-        body: JSON.stringify({
-          playerName: profile.name,
-          mode: result.mode,
-          levelId: result.levelId,
-          coins: result.coinsEarned,
-          durationSec: result.durationSec,
-          objectiveCount: result.objectiveCount,
-          authType: profile.authProvider,
-        }),
+      const json = await submitLeaderboardScore({
+        levelId: result.levelId,
+        mode: result.mode,
+        runId: runSyncStatus?.storyRunId,
       });
-      const json = (await res.json()) as { entry?: { score: number }; error?: string };
-      if (res.ok && json.entry) {
-        setSubmittedMsg(`Submitted! Offchain Verified Score: ${json.entry.score}`);
-      } else {
-        setSubmittedMsg(json.error || 'Could not submit score.');
-      }
-    } catch {
-      setSubmittedMsg('Leaderboard server unreachable.');
+      setSubmittedMsg(`Submitted! Offchain Verified Score: ${json.entry.score}`);
+    } catch (err) {
+      setSubmittedMsg(err instanceof Error ? err.message : 'Could not submit score.');
     } finally {
       setSubmitting(false);
     }
@@ -87,6 +83,25 @@ export function ResultsModal({
 
   const skin =
     COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
+
+  const isPendingClaim = runSyncStatus?.state === 'pending_claim';
+  const isClaimRetry = runSyncStatus?.state === 'claim_retry';
+  const displayedCoins =
+    runSyncStatus?.state === 'error'
+      ? '+0 Saved'
+      : runSyncStatus?.state === 'syncing'
+      ? '...'
+      : isPendingClaim || isClaimRetry
+      ? `+${runSyncStatus?.coinsPending ?? result.coinsEarned}`
+      : `+${runSyncStatus?.coinsGranted ?? result.coinsEarned}`;
+  const displayedXp =
+    runSyncStatus?.state === 'error'
+      ? '+0 Saved'
+      : runSyncStatus?.state === 'syncing'
+      ? '...'
+      : isPendingClaim || isClaimRetry
+      ? `+${runSyncStatus?.xpPending ?? result.xpEarned} XP`
+      : `+${runSyncStatus?.xpGranted ?? result.xpEarned} XP`;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -132,16 +147,14 @@ export function ResultsModal({
               {runSyncStatus?.state === 'error'
                 ? 'Coins (Not Saved)'
                 : runSyncStatus?.state === 'syncing'
-                ? 'Coins (Syncing...)'
+                ? 'Coins (Saving...)'
+                : isPendingClaim || isClaimRetry
+                ? 'Coins Earned (Pending)'
                 : 'Coins Credited'}
             </div>
             <div className="font-mono-num font-black text-lg text-amber-300 flex items-center gap-1.5">
               <GoldCoinIcon className="w-4 h-4" />
-              {runSyncStatus?.state === 'error'
-                ? '+0 Saved'
-                : runSyncStatus?.state === 'syncing'
-                ? '...'
-                : `+${runSyncStatus?.coinsGranted ?? result.coinsEarned}`}
+              {displayedCoins}
             </div>
           </div>
           <div className="rounded-xl bg-[#071326] border border-cyan-400/35 p-3">
@@ -149,16 +162,12 @@ export function ResultsModal({
               {runSyncStatus?.state === 'error'
                 ? 'XP (Not Saved)'
                 : runSyncStatus?.state === 'syncing'
-                ? 'XP (Syncing...)'
+                ? 'XP (Saving...)'
+                : isPendingClaim || isClaimRetry
+                ? 'XP Earned (Pending)'
                 : 'XP Credited'}
             </div>
-            <div className="font-mono-num font-black text-lg text-cyan-200">
-              {runSyncStatus?.state === 'error'
-                ? '+0 Saved'
-                : runSyncStatus?.state === 'syncing'
-                ? '...'
-                : `+${runSyncStatus?.xpGranted ?? result.xpEarned} XP`}
-            </div>
+            <div className="font-mono-num font-black text-lg text-cyan-200">{displayedXp}</div>
           </div>
           <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3">
             <div className="text-[10px] font-bold text-sky-300 uppercase flex items-center gap-1">
@@ -177,14 +186,90 @@ export function ResultsModal({
 
         {runSyncStatus?.state === 'syncing' && (
           <div className="rounded-xl bg-sky-500/15 border border-cyan-300/40 px-3 py-2 text-xs font-bold text-cyan-100">
-            Validating and saving run rewards to the server ledger...
+            Saving quest progress to the server...
+          </div>
+        )}
+
+        {isPendingClaim && (
+          <div className="rounded-xl bg-amber-500/15 border border-amber-300/60 px-3.5 py-3 text-left flex flex-col gap-2">
+            <div className="text-xs font-extrabold text-amber-200 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>Sign in to permanently save and credit your earned rewards!</span>
+            </div>
+            {(runSyncStatus.pendingCount ?? 0) > 1 && (
+              <div className="text-[11px] font-bold text-amber-100/90">
+                Accumulated Pending ({runSyncStatus.pendingCount} Quests): +
+                {runSyncStatus.totalPendingCoins ?? 0} Coins &bull; +{runSyncStatus.totalPendingXp ?? 0} XP
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              {onClaimRewards && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.click();
+                    onClaimRewards();
+                  }}
+                  className="gold-cta flex-1 min-w-[140px] py-2 px-3 rounded-xl font-display font-bold text-sm text-slate-950 flex items-center justify-center gap-1.5"
+                >
+                  <Gift className="w-4 h-4" />
+                  <span>Claim Rewards</span>
+                </button>
+              )}
+              {onContinueAsGuest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.click();
+                    onContinueAsGuest();
+                  }}
+                  className="py-2 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-sky-400/40 text-xs font-extrabold text-sky-100"
+                >
+                  Continue as Guest
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {isClaimRetry && (
+          <div className="rounded-xl bg-amber-500/15 border border-amber-400/50 px-3 py-2.5 text-left flex flex-col gap-2">
+            <div className="text-xs font-extrabold text-amber-200">
+              Pending Rewards Ready — Safe Claim Retry
+            </div>
+            <div className="text-[11px] text-amber-100/85">
+              {runSyncStatus.message ||
+                'Your account is signed in. Retry claiming your pending rewards safely.'}
+            </div>
+            {onClaimRewards && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.click();
+                  onClaimRewards();
+                }}
+                className="self-start px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs"
+              >
+                Retry Claim Rewards
+              </button>
+            )}
+          </div>
+        )}
+
+        {runSyncStatus?.state === 'synced' && (runSyncStatus.claimedCount ?? 0) > 0 && (
+          <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/50 px-3 py-2 text-xs font-extrabold text-emerald-200 flex items-center justify-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>
+              Claimed +{runSyncStatus.coinsGranted ?? 0} Coins &amp; +{runSyncStatus.xpGranted ?? 0} XP across{' '}
+              {runSyncStatus.claimedCount} quest{runSyncStatus.claimedCount === 1 ? '' : 's'}!
+            </span>
           </div>
         )}
 
         {runSyncStatus?.state === 'error' && (
           <div className="rounded-xl bg-rose-500/15 border border-rose-400/50 px-3 py-2.5 text-left flex flex-col gap-2">
             <div className="text-xs font-extrabold text-rose-200">
-              Server reward sync failed — Coins &amp; stage rewards were NOT credited.
+              Could not reach server to record quest rewards.
             </div>
             <div className="text-[11px] text-rose-100/85">
               {runSyncStatus.message || 'Unable to reach server economy endpoint.'}
@@ -208,12 +293,17 @@ export function ResultsModal({
           <div className="flex flex-col gap-1.5">
             <button
               type="button"
-              disabled={submitting || Boolean(submittedMsg)}
+              disabled={!canPostLeaderboard || submitting || Boolean(submittedMsg)}
               onClick={handleSubmitLeaderboard}
               className="w-full py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 disabled:opacity-60 border border-cyan-300/60 text-xs font-extrabold text-cyan-200 flex items-center justify-center gap-1.5"
             >
               <Trophy className="w-3.5 h-3.5 text-amber-300" />
-              {submittedMsg || (submitting ? 'Submitting Score...' : 'Post Score to Offchain Leaderboard')}
+              {submittedMsg ||
+                (submitting
+                  ? 'Submitting Score...'
+                  : !canPostLeaderboard
+                  ? 'Verifying Run Before Leaderboard Post...'
+                  : 'Post Score to Offchain Leaderboard')}
             </button>
           </div>
         )}

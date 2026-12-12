@@ -1,9 +1,12 @@
-import type {
+import {
+  ActiveStoryRun,
+  ClaimedStoryReward,
+  PendingStoryReward,
   PlayerServerSnapshot,
   RescueEventStatus,
   RescueExpeditionState,
-  RescueStorageMetadata,
-} from '../../src/types/rescue.ts';
+  VerifiedStoryRunSummary,
+} from '../../src/types/rescue';
 
 export type CoinLedgerReason =
   | 'story_complete'
@@ -24,6 +27,16 @@ export interface CoinLedgerEntry {
 export interface PlayerServerRecord extends PlayerServerSnapshot {
   createdAt: string;
   updatedAt: string;
+  /** Unclaimed Story Mode rewards queued while playing as Guest. */
+  pendingStoryRewards?: PendingStoryReward[];
+  /** Bounded audit record of permanently claimed pending Story rewards. */
+  claimedStoryRewards?: ClaimedStoryReward[];
+  /** Server-issued active Story/Stage run awaiting completion. */
+  activeStoryRun?: ActiveStoryRun | null;
+  /** Recent completed server Story run IDs to guarantee one-time consumption. */
+  completedStoryRunIds?: string[];
+  /** Most recent server-verified winning run per levelId for authenticated leaderboard posting. */
+  lastVerifiedRunsByLevel?: Record<string, VerifiedStoryRunSummary>;
   /** Bounded ring of recently processed idempotency keys to prevent duplicate credits/deductions. */
   processedIdempotencyKeys: string[];
   /** Bounded audit trail of Coin ledger changes for this player. */
@@ -43,6 +56,7 @@ export interface RescueEventSchedule {
 
 export interface WalletChallengeRecord {
   challengeId: string;
+  playerId: string;
   address: string;
   message: string;
   expiresAt: number;

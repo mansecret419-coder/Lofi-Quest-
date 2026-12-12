@@ -27,7 +27,9 @@ import { ModeSelectScreen } from './components/screens/ModeSelectScreen';
 import { WorldMapScreen } from './components/screens/WorldMapScreen';
 import { getLevelById, RESCUE_PRIMARY_LEVEL, STORY_PRIMARY_LEVEL } from './data/levels';
 import {
+  ApiHttpError,
   claimServerDailyReward,
+  claimServerPendingRewards,
   confirmWalletSwitch,
   createIdempotencyKey,
   disconnectToFreshGuestSession,
@@ -35,8 +37,10 @@ import {
   enterRescueEvent,
   fetchRescueNpcAssets,
   fetchRescueStatus,
+  fetchSessionMe,
   requestWalletChallenge,
   saveRescueExpeditionPatch,
+  startStoryRun,
   syncStoryComplete,
   unlockServerCosmetic,
   updateServerProfileName,
@@ -53,6 +57,7 @@ import { completeZkLoginFromUrlHash } from './services/sui/zklogin';
 import { GameMode, PlayerProfile, PlayerSettings, RunResult, RunSyncStatus, ScreenId } from './types/game';
 import { LevelConfig } from './types/levels';
 import {
+  PlayerServerSnapshot,
   RescueEventStatus,
   RescueExpeditionState,
   RescueNpcAssetMap,
@@ -115,6 +120,57 @@ function LofiQuestShell() {
   );
   const [runSyncStatus, setRunSyncStatus] = useState<RunSyncStatus>({ state: 'idle' });
   const [zkLoginClientOnlyNotice, setZkLoginClientOnlyNotice] = useState<string | null>(null);
+  const [pendingClaimContext, setPendingClaimContext] = useState<{
+    returnScreen: ScreenId;
+    keepResultsModal: boolean;
+  } | null>(null);
+  const [claimFeedbackNotice, setClaimFeedbackNotice] = useState<string | null>(null);
+  const [claimingPendingRewards, setClaimingPendingRewards] = useState(false);
+  const [claimRetryNeeded, setClaimRetryNeeded] = useState(false);
+
+  const claimIdempotencyKeyRef = useRef<string | null>(null);
+  const claimInFlightRef = useRef<Promise<{
+    ok: boolean;
+    authRequired?: boolean;
+    message?: string;
+  }> | null>(null);
+  const sessionInitPromiseRef = useRef<Promise<boolean> | null>(null);
+  const hadAuthenticatedSessionRef = useRef(false);
+  const activeStoryRunRef = useRef<{
+    runId: string;
+    levelId: string;
+    mode: 'story' | 'rescue';
+    attemptKey: number;
+  } | null>(null);
+  const storyRunStartPromiseRef = useRef<Promise<string | null> | null>(null);
+  const activeStoryRunErrorRef = useRef<string | null>(null);
+
+  const initializeGuestSession = useCallback((): Promise<boolean> => {
+    if (sessionInitPromiseRef.current) {
+      return sessionInitPromiseRef.current;
+    }
+    const promise = ensureGuestSession()
+      .then((session) => {
+        setRescueEvent(session.event);
+        setRewardConfig(session.rewardConfig);
+        if (session.player) {
+          hadAuthenticatedSessionRef.current = true;
+          setRescueState(session.player.rescue);
+          setProfile((prev) => mergeServerSnapshotIntoProfile(prev, session.player!));
+          return true;
+        }
+        return false;
+      })
+      .catch(() => false)
+      .finally(() => {
+        if (sessionInitPromiseRef.current === promise) {
+          sessionInitPromiseRef.current = null;
+        }
+      });
+
+    sessionInitPromiseRef.current = promise;
+    return promise;
+  }, []);
 
   // Sync audio preferences
   useEffect(() => {
@@ -124,17 +180,7 @@ function LofiQuestShell() {
   // Bootstrap server session (authoritative Coin ledger initialized at 0), fetch config status & check zkLogin redirect hash
   useEffect(() => {
     let active = true;
-    ensureGuestSession()
-      .then((session) => {
-        if (!active) return;
-        setRescueEvent(session.event);
-        setRewardConfig(session.rewardConfig);
-        if (session.player) {
-          setRescueState(session.player.rescue);
-          setProfile((prev) => mergeServerSnapshotIntoProfile(prev, session.player!));
-        }
-      })
-      .catch(() => {});
+    void initializeGuestSession();
 
     fetchRescueNpcAssets()
       .then((res) => {
@@ -165,6 +211,79 @@ function LofiQuestShell() {
       active = false;
     };
   }, []);
+
+  // Issue a server-tracked stage run whenever Story/Rescue gameplay starts or restarts
+  useEffect(() => {
+    if (screen !== 'gameplay') {
+      activeStoryRunRef.current = null;
+      activeStoryRunErrorRef.current = null;
+      storyRunStartPromiseRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    activeStoryRunRef.current = null;
+    activeStoryRunErrorRef.current = null;
+
+    let promise: Promise<string | null> | null = null;
+    promise = (async (): Promise<string | null> => {
+      try {
+        if (sessionInitPromiseRef.current) {
+          await sessionInitPromiseRef.current;
+        } else if (!hadAuthenticatedSessionRef.current) {
+          await initializeGuestSession();
+        }
+
+        let started: Awaited<ReturnType<typeof startStoryRun>>;
+        try {
+          started = await startStoryRun({
+            levelId: activeLevel.id,
+            mode: activeLevel.mode,
+          });
+        } catch (err) {
+          if (err instanceof ApiHttpError && err.status === 401) {
+            const ok = await initializeGuestSession();
+            if (!ok) throw err;
+            started = await startStoryRun({
+              levelId: activeLevel.id,
+              mode: activeLevel.mode,
+            });
+          } else {
+            throw err;
+          }
+        }
+
+        if (!cancelled) {
+          activeStoryRunRef.current = {
+            runId: started.runId,
+            levelId: started.levelId,
+            mode: started.mode,
+            attemptKey: runAttemptKey,
+          };
+          activeStoryRunErrorRef.current = null;
+        }
+        return started.runId;
+      } catch (err) {
+        if (!cancelled) {
+          activeStoryRunRef.current = null;
+          activeStoryRunErrorRef.current =
+            err instanceof Error
+              ? err.message
+              : 'Server run tracking failed to initialize when starting this stage.';
+        }
+        return null;
+      } finally {
+        if (storyRunStartPromiseRef.current === promise) {
+          storyRunStartPromiseRef.current = null;
+        }
+      }
+    })();
+
+    storyRunStartPromiseRef.current = promise;
+    return () => {
+      cancelled = true;
+    };
+  }, [screen, activeLevel.id, activeLevel.mode, runAttemptKey, initializeGuestSession]);
 
   // Keep local UI display aware if dApp Kit already holds a verified wallet session address;
   // never auto-bind an unverified address to a different server record without personal message signature.
@@ -241,38 +360,189 @@ function LofiQuestShell() {
     setScreen('gameplay');
   };
 
-  const performStorySync = useCallback(async (result: RunResult, idempotencyKey: string) => {
-    const levelCfg = getLevelById(result.levelId);
-    const bonusCoins = result.won ? levelCfg.rewardCoins : 0;
-    const stageCoins = Math.max(0, result.coinsEarned - bonusCoins);
-    setRunSyncStatus({ state: 'syncing' });
-    try {
-      const res = await syncStoryComplete({
-        idempotencyKey,
-        levelId: result.levelId,
-        mode: result.mode,
-        won: result.won,
-        stageCoins,
-        suiShardsEarned: result.suiShardsEarned,
-        durationSec: result.durationSec,
-      });
-      setRescueState(res.player.rescue);
-      setProfile((prev) => mergeServerSnapshotIntoProfile(prev, res.player));
-      setRunSyncStatus({
-        state: 'synced',
-        coinsGranted: res.coinsGranted,
-        xpGranted: res.xpGranted,
-      });
-    } catch (err) {
-      setRunSyncStatus({
-        state: 'error',
-        message:
-          err instanceof Error
-            ? err.message
-            : 'Server could not verify or save your run rewards.',
-      });
+  const claimPendingRewardsFlow = useCallback(async (fromResultsModal = false) => {
+    if (claimInFlightRef.current) {
+      return claimInFlightRef.current;
     }
+
+    if (!claimIdempotencyKeyRef.current) {
+      claimIdempotencyKeyRef.current = createIdempotencyKey('claim');
+    }
+    const claimKey = claimIdempotencyKeyRef.current;
+
+    setClaimingPendingRewards(true);
+    if (fromResultsModal) {
+      setRunSyncStatus((prev) => ({
+        ...prev,
+        state: 'syncing',
+      }));
+    }
+
+    let promise: Promise<{
+      ok: boolean;
+      authRequired?: boolean;
+      message?: string;
+    }> | null = null;
+    promise = (async () => {
+      try {
+        const res = await claimServerPendingRewards(claimKey);
+        claimIdempotencyKeyRef.current = null;
+        setClaimRetryNeeded(false);
+        setRescueState(res.player.rescue);
+        setProfile((prev) => mergeServerSnapshotIntoProfile(prev, res.player));
+
+        if (res.claimedCount > 0 || res.coinsGranted > 0 || res.xpGranted > 0) {
+          setClaimFeedbackNotice(
+            `Claimed +${res.coinsGranted} Coins & +${res.xpGranted} XP from ${res.claimedCount} completed quest${
+              res.claimedCount === 1 ? '' : 's'
+            }!`
+          );
+        } else {
+          setClaimFeedbackNotice(null);
+        }
+
+        if (fromResultsModal) {
+          setRunSyncStatus((prev) => ({
+            ...prev,
+            state: 'synced',
+            coinsGranted: res.coinsGranted,
+            xpGranted: res.xpGranted,
+            claimedCount: res.claimedCount,
+          }));
+        }
+        return { ok: true as const, res };
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Network error while claiming pending rewards.';
+        if (err instanceof ApiHttpError && err.status === 401) {
+          return { ok: false as const, authRequired: true, message: msg };
+        }
+        setClaimRetryNeeded(true);
+        if (fromResultsModal) {
+          setRunSyncStatus((prev) => ({
+            ...prev,
+            state: 'claim_retry',
+            message:
+              'Your account is signed in, but claiming pending rewards hit a network issue. Retry safely below — rewards will never duplicate.',
+          }));
+        } else {
+          setClaimFeedbackNotice(
+            'Your account is signed in, but claiming pending rewards failed due to a network error. Please retry cleanly — rewards are preserved.'
+          );
+        }
+        return { ok: false as const, authRequired: false, message: msg };
+      } finally {
+        setClaimingPendingRewards(false);
+        if (claimInFlightRef.current === promise) {
+          claimInFlightRef.current = null;
+        }
+      }
+    })();
+
+    claimInFlightRef.current = promise;
+    return promise;
   }, []);
+
+  const performStorySync = useCallback(
+    async (result: RunResult, idempotencyKey: string) => {
+      setRunSyncStatus({ state: 'syncing' });
+      try {
+        if (sessionInitPromiseRef.current) {
+          await sessionInitPromiseRef.current;
+        }
+        if (storyRunStartPromiseRef.current) {
+          await storyRunStartPromiseRef.current;
+        }
+
+        const trackedRun = activeStoryRunRef.current;
+        if (
+          !trackedRun ||
+          trackedRun.levelId !== result.levelId ||
+          trackedRun.mode !== result.mode
+        ) {
+          throw new Error(
+            activeStoryRunErrorRef.current ||
+              'Server run tracking was unavailable when this stage launched. Restart the level to record rewards.'
+          );
+        }
+
+        const levelCfg = getLevelById(result.levelId);
+        const bonusCoins = result.won ? levelCfg.rewardCoins : 0;
+        const stageCoins = Math.max(0, result.coinsEarned - bonusCoins);
+        const payload = {
+          idempotencyKey,
+          storyRunId: trackedRun.runId,
+          levelId: result.levelId,
+          mode: result.mode,
+          won: result.won,
+          stageCoins,
+          suiShardsEarned: result.suiShardsEarned,
+          durationSec: result.durationSec,
+        };
+
+        let res: Awaited<ReturnType<typeof syncStoryComplete>>;
+        try {
+          res = await syncStoryComplete(payload);
+        } catch (firstErr) {
+          if (firstErr instanceof ApiHttpError && firstErr.status === 401) {
+            const restored = await fetchSessionMe();
+            if (restored.authenticated && restored.player) {
+              hadAuthenticatedSessionRef.current = true;
+              setRescueEvent(restored.event);
+              setRewardConfig(restored.rewardConfig);
+              setRescueState(restored.player.rescue);
+              setProfile((prev) => mergeServerSnapshotIntoProfile(prev, restored.player!));
+              res = await syncStoryComplete(payload);
+            } else {
+              throw new Error(
+                'Your active server session expired or could not be restored. Reload or reconnect your account without overwriting progress, then try again.'
+              );
+            }
+          } else {
+            throw firstErr;
+          }
+        }
+
+        hadAuthenticatedSessionRef.current = true;
+        setRescueState(res.player.rescue);
+        setProfile((prev) => mergeServerSnapshotIntoProfile(prev, res.player));
+
+        const resolvedRunId = res.storyRunId ?? trackedRun.runId;
+        if (res.status === 'pending_auth') {
+          const pendingList = res.pendingRewards || res.player.pendingStoryRewards || [];
+          const totalPendingCoins =
+            res.totalPendingCoins ?? pendingList.reduce((sum, item) => sum + item.coinsPending, 0);
+          const totalPendingXp =
+            res.totalPendingXp ?? pendingList.reduce((sum, item) => sum + item.xpPending, 0);
+          setRunSyncStatus({
+            state: 'pending_claim',
+            storyRunId: resolvedRunId,
+            coinsPending: res.pendingReward?.coinsPending ?? 0,
+            xpPending: res.pendingReward?.xpPending ?? 0,
+            totalPendingCoins,
+            totalPendingXp,
+            pendingCount: pendingList.length,
+          });
+        } else {
+          setRunSyncStatus({
+            state: 'synced',
+            storyRunId: resolvedRunId,
+            coinsGranted: res.coinsGranted,
+            xpGranted: res.xpGranted,
+          });
+        }
+      } catch (err) {
+        setRunSyncStatus({
+          state: 'error',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Server could not verify or save your run rewards.',
+        });
+      }
+    },
+    []
+  );
 
   const handleRunComplete = useCallback(
     (result: RunResult) => {
@@ -287,6 +557,37 @@ function LofiQuestShell() {
     void performStorySync(lastResult, activeRunIdempotencyKey);
   }, [lastResult, activeRunIdempotencyKey, performStorySync]);
 
+  const handleStartClaimRewards = useCallback(
+    (fromResultsModal = false) => {
+      if (profile.authProvider !== 'guest') {
+        void claimPendingRewardsFlow(fromResultsModal).then((outcome) => {
+          if (!outcome.ok && outcome.authRequired) {
+            setPendingClaimContext({
+              returnScreen: screen,
+              keepResultsModal: fromResultsModal,
+            });
+            setScreen('login');
+          }
+        });
+        return;
+      }
+      setPendingClaimContext({
+        returnScreen: screen,
+        keepResultsModal: fromResultsModal,
+      });
+      setScreen('login');
+    },
+    [claimPendingRewardsFlow, profile.authProvider, screen]
+  );
+
+  const handleOpenRescueSignIn = useCallback(() => {
+    setPendingClaimContext({
+      returnScreen: screen,
+      keepResultsModal: false,
+    });
+    setScreen('login');
+  }, [screen]);
+
   const handleUpdateSettings = (nextSettings: PlayerSettings) => {
     setProfile((prev) => {
       const next = { ...prev, settings: nextSettings };
@@ -300,7 +601,31 @@ function LofiQuestShell() {
     goToLobby = false
   ): Promise<WalletBindOutcome> => {
     try {
-      const challenge = await requestWalletChallenge(addr);
+      if (sessionInitPromiseRef.current) {
+        await sessionInitPromiseRef.current;
+      } else if (!hadAuthenticatedSessionRef.current) {
+        const ready = await initializeGuestSession();
+        if (!ready) {
+          return {
+            ok: false,
+            message: 'Unable to initialize an active server session before wallet verification.',
+          };
+        }
+      }
+
+      let challenge: Awaited<ReturnType<typeof requestWalletChallenge>>;
+      try {
+        challenge = await requestWalletChallenge(addr);
+      } catch (err) {
+        if (err instanceof ApiHttpError && err.status === 401) {
+          const ready = await initializeGuestSession();
+          if (!ready) throw err;
+          challenge = await requestWalletChallenge(addr);
+        } else {
+          throw err;
+        }
+      }
+
       const signed = await kit.signPersonalMessage({
         message: new TextEncoder().encode(challenge.message),
       });
@@ -335,10 +660,18 @@ function LofiQuestShell() {
       }
 
       if (verified.player) {
+        hadAuthenticatedSessionRef.current = true;
         setRescueState(verified.player.rescue);
         setProfile((prev) => mergeServerSnapshotIntoProfile(prev, verified.player!));
+        if ((verified.player.pendingStoryRewards?.length ?? 0) > 0) {
+          await claimPendingRewardsFlow(Boolean(pendingClaimContext?.keepResultsModal));
+        }
       }
-      if (goToLobby) {
+      if (pendingClaimContext) {
+        const returnTarget = pendingClaimContext.returnScreen;
+        setPendingClaimContext(null);
+        setScreen(returnTarget);
+      } else if (goToLobby) {
         setScreen('lobby');
       }
       return { ok: true };
@@ -359,10 +692,26 @@ function LofiQuestShell() {
       setRescueEvent(switched.event);
       setRewardConfig(switched.rewardConfig);
       if (switched.player) {
+        hadAuthenticatedSessionRef.current = true;
         setRescueState(switched.player.rescue);
         setProfile((prev) => mergeServerSnapshotIntoProfile(prev, switched.player!));
+        if ((switched.player.pendingStoryRewards?.length ?? 0) > 0) {
+          await claimPendingRewardsFlow(Boolean(pendingClaimContext?.keepResultsModal));
+        }
       }
-      if (goToLobby) {
+      if (pendingClaimContext) {
+        const returnTarget = pendingClaimContext.returnScreen;
+        const hadModal = pendingClaimContext.keepResultsModal;
+        setPendingClaimContext(null);
+        if (hadModal) {
+          setLastResult(null);
+          setRunSyncStatus({ state: 'idle' });
+        }
+        setClaimFeedbackNotice(
+          'Switched to your existing Sui Wallet account. Unmerged Guest pending rewards stay separate.'
+        );
+        setScreen(hadModal ? 'lobby' : returnTarget);
+      } else if (goToLobby) {
         setScreen('lobby');
       }
       return { ok: true };
@@ -385,6 +734,7 @@ function LofiQuestShell() {
       setRescueEvent(session.event);
       setRewardConfig(session.rewardConfig);
       if (session.player) {
+        hadAuthenticatedSessionRef.current = true;
         setRescueState(session.player.rescue);
         setProfile((prev) => mergeServerSnapshotIntoProfile(prev, session.player!));
       }
@@ -481,6 +831,24 @@ function LofiQuestShell() {
     void handleRefreshRescueStatus();
   }, [handleRefreshRescueStatus]);
 
+  const handleSyncServerPlayer = useCallback(
+    (player: PlayerServerSnapshot, ev?: RescueEventStatus) => {
+      if (ev) setRescueEvent(ev);
+      setRescueState(player.rescue);
+      setProfile((prev) => mergeServerSnapshotIntoProfile(prev, player));
+    },
+    []
+  );
+
+  const handleOpenSettingsModal = useCallback(() => {
+    setActiveModal('settings');
+  }, []);
+
+  const handleBackToFrostpeakEntry = useCallback(() => {
+    void handleRefreshRescueStatus();
+    setScreen('frostpeakRescueEntry');
+  }, [handleRefreshRescueStatus]);
+
   const handleEnterRescueEvent = useCallback(async () => {
     if (!entryPurchaseInFlightRef.current) {
       entryPurchaseInFlightRef.current = createIdempotencyKey('enter');
@@ -506,33 +874,77 @@ function LofiQuestShell() {
     <LandscapeViewport>
       {screen === 'loading' && <LoadingScreen onComplete={handleLoadingComplete} />}
 
-      {screen === 'login' && (
-        <LoginScreen
-          configStatus={configStatus}
-          onPlayAsGuest={() => setScreen('lobby')}
-          onWalletConnected={(addr) => handleVerifyAndBindWallet(addr, true)}
-          onConfirmWalletSwitch={(token) => handleConfirmWalletSwitch(token, true)}
-          onBackToLoading={() => setScreen('loading')}
-          onOpenSetupDiagnostics={() => setActiveModal('diagnostics')}
-        />
-      )}
+      {screen === 'login' && (() => {
+        const pendingList = profile.pendingStoryRewards || [];
+        const pendingSummary =
+          pendingList.length > 0
+            ? {
+                questCount: pendingList.length,
+                totalCoins: pendingList.reduce((sum, item) => sum + item.coinsPending, 0),
+                totalXp: pendingList.reduce((sum, item) => sum + item.xpPending, 0),
+              }
+            : null;
+        const cancelToOrigin = () => {
+          if (pendingClaimContext) {
+            const target = pendingClaimContext.returnScreen;
+            setPendingClaimContext(null);
+            setScreen(target);
+          } else {
+            setScreen('lobby');
+          }
+        };
+        return (
+          <LoginScreen
+            configStatus={configStatus}
+            pendingClaimSummary={pendingSummary}
+            onCancelClaimLogin={pendingClaimContext ? cancelToOrigin : undefined}
+            onPlayAsGuest={() => {
+              if (!hadAuthenticatedSessionRef.current) {
+                void initializeGuestSession();
+              }
+              cancelToOrigin();
+            }}
+            onWalletConnected={(addr) => handleVerifyAndBindWallet(addr, true)}
+            onConfirmWalletSwitch={(token) => handleConfirmWalletSwitch(token, true)}
+            onBackToLoading={() => {
+              if (pendingClaimContext) {
+                cancelToOrigin();
+              } else {
+                setScreen('loading');
+              }
+            }}
+            onOpenSetupDiagnostics={() => setActiveModal('diagnostics')}
+          />
+        );
+      })()}
 
-      {screen === 'lobby' && (
-        <LobbyScreen
-          profile={profile}
-          liveSuiBalance={liveSuiBalance}
-          onRename={handleRename}
-          onStartAdventure={() => setScreen('modeSelect')}
-          onOpenWorldMap={() => handleOpenWorldMap('lobby')}
-          onOpenMarketplace={() => setActiveModal('marketplace')}
-          onOpenInventory={() => setActiveModal('inventory')}
-          onOpenLeaderboard={() => setActiveModal('leaderboard')}
-          onOpenSettings={() => setActiveModal('settings')}
-          onOpenRewards={(tab) => setActiveModal(tab === 'events' ? 'events' : 'rewards')}
-          onOpenCustomize={() => setActiveModal('customize')}
-          onOpenAccountUpgrade={() => setActiveModal('accountLink')}
-        />
-      )}
+      {screen === 'lobby' && (() => {
+        const pendingList = profile.pendingStoryRewards || [];
+        const pendingCoins = pendingList.reduce((sum, item) => sum + item.coinsPending, 0);
+        const pendingXp = pendingList.reduce((sum, item) => sum + item.xpPending, 0);
+        return (
+          <LobbyScreen
+            profile={profile}
+            liveSuiBalance={liveSuiBalance}
+            pendingStoryRewardsCount={pendingList.length}
+            pendingCoins={pendingCoins}
+            pendingXp={pendingXp}
+            claimingPending={claimingPendingRewards}
+            claimRetryNeeded={claimRetryNeeded}
+            onClaimPendingRewards={() => handleStartClaimRewards(false)}
+            onRename={handleRename}
+            onStartAdventure={() => setScreen('modeSelect')}
+            onOpenWorldMap={() => handleOpenWorldMap('lobby')}
+            onOpenMarketplace={() => setActiveModal('marketplace')}
+            onOpenInventory={() => setActiveModal('inventory')}
+            onOpenLeaderboard={() => setActiveModal('leaderboard')}
+            onOpenSettings={() => setActiveModal('settings')}
+            onOpenRewards={(tab) => setActiveModal(tab === 'events' ? 'events' : 'rewards')}
+            onOpenCustomize={() => setActiveModal('customize')}
+            onOpenAccountUpgrade={() => setActiveModal('accountLink')}
+          />
+        );
+      })()}
 
       {screen === 'modeSelect' && (
         <ModeSelectScreen
@@ -564,6 +976,7 @@ function LofiQuestShell() {
           onRename={handleRename}
           onRefreshStatus={handleRefreshRescueStatus}
           onPurchaseEntry={handleEnterRescueEvent}
+          onRequireAuthForRescue={handleOpenRescueSignIn}
           onOpenBriefing={() => setElderBriefingOpen(true)}
           onStartExpedition={() => setScreen('frostpeakExpedition')}
           onOpenFieldKit={() => setScreen('frostpeakFieldKit')}
@@ -584,17 +997,10 @@ function LofiQuestShell() {
           rewardConfig={rewardConfig}
           npcAssets={npcAssets}
           onSaveRescuePatch={handleSaveRescuePatch}
-          onSyncServerPlayer={(player, ev) => {
-            if (ev) setRescueEvent(ev);
-            setRescueState(player.rescue);
-            setProfile((prev) => mergeServerSnapshotIntoProfile(prev, player));
-          }}
+          onSyncServerPlayer={handleSyncServerPlayer}
           onPurchaseEntry={handleEnterRescueEvent}
-          onOpenSettings={() => setActiveModal('settings')}
-          onBackToEntry={() => {
-            void handleRefreshRescueStatus();
-            setScreen('frostpeakRescueEntry');
-          }}
+          onOpenSettings={handleOpenSettingsModal}
+          onBackToEntry={handleBackToFrostpeakEntry}
         />
       )}
 
@@ -657,6 +1063,12 @@ function LofiQuestShell() {
           result={lastResult}
           profile={profile}
           runSyncStatus={runSyncStatus}
+          onClaimRewards={() => handleStartClaimRewards(true)}
+          onContinueAsGuest={() => {
+            setLastResult(null);
+            setRunSyncStatus({ state: 'idle' });
+            setScreen('lobby');
+          }}
           onRetrySync={handleRetryRunSync}
           onRetry={() => {
             setLastResult(null);
@@ -772,6 +1184,39 @@ function LofiQuestShell() {
         }
         onClose={() => setElderBriefingOpen(false)}
       />
+
+      {claimFeedbackNotice && (
+        <div
+          className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-50 max-w-lg w-[92%] rounded-xl px-3.5 py-2.5 text-xs shadow-xl flex items-center justify-between gap-3 border ${
+            claimRetryNeeded
+              ? 'bg-amber-950/95 border-amber-300/60 text-amber-100'
+              : 'bg-emerald-950/95 border-emerald-300/60 text-emerald-100'
+          }`}
+        >
+          <span>{claimFeedbackNotice}</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {claimRetryNeeded && (profile.pendingStoryRewards?.length ?? 0) > 0 && (
+              <button
+                type="button"
+                disabled={claimingPendingRewards}
+                onClick={() => handleStartClaimRewards(false)}
+                className="px-2.5 py-1 rounded bg-amber-400 text-slate-950 font-black text-[11px] disabled:opacity-60"
+              >
+                {claimingPendingRewards ? 'Retrying...' : 'Retry Claim'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setClaimFeedbackNotice(null)}
+              className={`px-2 py-1 rounded font-black text-[11px] ${
+                claimRetryNeeded ? 'bg-slate-800 text-amber-100' : 'bg-emerald-400 text-slate-950'
+              }`}
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
 
       {zkLoginClientOnlyNotice && (
         <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-50 max-w-lg w-[92%] rounded-xl bg-amber-950/95 border border-amber-300/60 px-3.5 py-2.5 text-xs text-amber-100 shadow-xl flex items-start justify-between gap-3">

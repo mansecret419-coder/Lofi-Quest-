@@ -11,8 +11,16 @@ import { soundFx } from '../../utils/audio';
 
 const STORY_BG = '/src/assets/images/story_day_backdrop_1796431188511.jpg';
 
+export interface PendingClaimSummary {
+  questCount: number;
+  totalCoins: number;
+  totalXp: number;
+}
+
 interface LoginScreenProps {
   configStatus: ConfigStatusResponse | null;
+  pendingClaimSummary?: PendingClaimSummary | null;
+  onCancelClaimLogin?: () => void;
   onPlayAsGuest: () => void;
   onWalletConnected: (address: string) => Promise<WalletBindOutcome>;
   onConfirmWalletSwitch: (switchToken: string) => Promise<WalletBindOutcome>;
@@ -22,6 +30,8 @@ interface LoginScreenProps {
 
 export function LoginScreen({
   configStatus,
+  pendingClaimSummary,
+  onCancelClaimLogin,
   onPlayAsGuest,
   onWalletConnected,
   onConfirmWalletSwitch,
@@ -125,12 +135,25 @@ export function LoginScreen({
         <div className="navy-panel rounded-2xl w-full max-w-[390px] p-5 md:p-6 flex flex-col gap-3">
           <div className="text-center">
             <h1 className="font-display font-bold text-xl md:text-2xl tracking-wide text-white text-stroke-dark">
-              WELCOME BACK, EXPLORER!
+              {pendingClaimSummary ? 'SIGN IN TO CLAIM REWARDS' : 'WELCOME BACK, EXPLORER!'}
             </h1>
             <p className="text-xs text-sky-200/80 font-semibold mt-0.5">
               Sign in with zkLogin, connect a Sui wallet, or play offline as Guest
             </p>
           </div>
+
+          {pendingClaimSummary && (
+            <div className="rounded-xl bg-amber-500/15 border border-amber-300/60 px-3 py-2 text-[11px] text-amber-100 leading-snug">
+              <div className="font-extrabold text-amber-200">
+                Pending Story Rewards: +{pendingClaimSummary.totalCoins} Coins &bull; +
+                {pendingClaimSummary.totalXp} XP ({pendingClaimSummary.questCount} quest
+                {pendingClaimSummary.questCount === 1 ? '' : 's'})
+              </div>
+              <div className="mt-0.5 text-amber-100/90">
+                Connect &amp; sign with a Sui Wallet to permanently credit your pending rewards.
+              </div>
+            </div>
+          )}
 
           {/* Google zkLogin */}
           <button
@@ -200,17 +223,21 @@ export function LoginScreen({
             <div className="flex-1 h-px bg-sky-400/30" />
           </div>
 
-          {/* Play as Guest */}
+          {/* Play as Guest / Continue without claiming */}
           <button
             type="button"
             onClick={() => {
               soundFx.click();
-              onPlayAsGuest();
+              if (onCancelClaimLogin) {
+                onCancelClaimLogin();
+              } else {
+                onPlayAsGuest();
+              }
             }}
             className="gold-cta w-full py-3 px-4 rounded-xl text-[#131d33] font-display font-bold text-base tracking-wide flex items-center justify-center gap-2"
           >
             <UserCheck className="w-5 h-5 stroke-[2.5]" />
-            Play as Guest
+            {onCancelClaimLogin ? 'Continue as Guest (Keep Pending)' : 'Play as Guest'}
           </button>
 
           {pendingSwitch && (
@@ -218,11 +245,21 @@ export function LoginScreen({
               <div className="font-extrabold text-amber-200">
                 Existing Wallet Account Detected
               </div>
-              <p className="leading-snug">{pendingSwitch.message}</p>
+              <p className="leading-snug">
+                {pendingSwitch.message}
+                {(pendingSwitch.guestSummary.pendingQuests ?? 0) > 0
+                  ? ' Pending Guest rewards stay separate and cannot be merged into an existing wallet account.'
+                  : ''}
+              </p>
               <div className="grid grid-cols-2 gap-1.5 text-[10px]">
                 <div className="rounded-lg bg-[#071326] border border-sky-400/35 p-1.5">
                   <div className="font-black text-sky-200">Current Guest</div>
                   <div>Lv. {pendingSwitch.guestSummary.level} &bull; {pendingSwitch.guestSummary.coins} Coins</div>
+                  {(pendingSwitch.guestSummary.pendingQuests ?? 0) > 0 && (
+                    <div className="text-amber-300 font-bold">
+                      +{pendingSwitch.guestSummary.pendingCoins ?? 0} Pending Coins
+                    </div>
+                  )}
                 </div>
                 <div className="rounded-lg bg-[#071326] border border-cyan-400/45 p-1.5">
                   <div className="font-black text-cyan-200">
@@ -281,17 +318,21 @@ export function LoginScreen({
         </div>
       </div>
 
-      {/* Bottom-Left Back Button */}
+      {/* Bottom-Left Back / Close Button */}
       <button
         type="button"
         onClick={() => {
           soundFx.click();
-          onBackToLoading();
+          if (onCancelClaimLogin) {
+            onCancelClaimLogin();
+          } else {
+            onBackToLoading();
+          }
         }}
         className="absolute left-5 bottom-4 z-20 px-4 py-2 rounded-xl bg-[#0b1d3a]/90 border-2 border-sky-400/50 hover:border-cyan-300 text-white font-extrabold text-sm flex items-center gap-2 shadow-lg"
       >
         <ArrowLeft className="w-4 h-4" />
-        Back
+        {onCancelClaimLogin ? 'Close Login' : 'Back'}
       </button>
 
       {/* Real dApp Kit Wallet Connect Modal */}

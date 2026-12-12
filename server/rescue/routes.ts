@@ -5,6 +5,7 @@ import {
   readSessionPlayerId,
   requireCsrfGuard,
   setSessionCookie,
+  signSessionToken,
   signWalletSwitchToken,
   verifyWalletSwitchToken,
 } from './auth.ts';
@@ -21,8 +22,52 @@ function sendServiceError(res: Response, err: unknown): void {
   });
 }
 
-export function createRescueRouter(service: RescueService): express.Router {
+interface StoredLeaderboardEntry {
+  id: string;
+  runId?: string;
+  playerName: string;
+  mode: 'story' | 'rescue';
+  levelId: string;
+  score: number;
+  durationSec: number;
+  coins: number;
+  authType: 'guest' | 'google' | 'apple' | 'wallet';
+  verification: 'Offchain Verified';
+  createdAt: string;
+}
+
+export interface RescueRouterOptions {
+  leaderboardFilePath?: string;
+}
+
+export function createRescueRouter(
+  service: RescueService,
+  options: RescueRouterOptions = {}
+): express.Router {
   const router = express.Router();
+  const leaderboardFilePath = options.leaderboardFilePath || '/tmp/lofi-quest-leaderboard.json';
+
+  let leaderboardEntries: StoredLeaderboardEntry[] = [];
+  try {
+    if (fs.existsSync(leaderboardFilePath)) {
+      const raw = fs.readFileSync(leaderboardFilePath, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        leaderboardEntries = parsed.slice(0, 100);
+      }
+    }
+  } catch {
+    leaderboardEntries = [];
+  }
+
+  const saveLeaderboard = () => {
+    try {
+      fs.mkdirSync(path.dirname(leaderboardFilePath), { recursive: true });
+      fs.writeFileSync(leaderboardFilePath, JSON.stringify(leaderboardEntries, null, 2), 'utf8');
+    } catch {
+      // Non-fatal in ephemeral containers
+    }
+  };
 
   // Simple per-IP sliding-window limiter for session/economy/rescue routes
   const buckets = new Map<string, number[]>();
@@ -64,6 +109,7 @@ export function createRescueRouter(service: RescueService): express.Router {
       res.json({
         authenticated: Boolean(session),
         player: session ? session.player : null,
+        sessionToken: session ? signSessionToken(session.player.playerId) : undefined,
         event,
         rewardConfig: service.getRewardConfig(),
         storage: service.getStorageMetadata(),
@@ -79,9 +125,11 @@ export function createRescueRouter(service: RescueService): express.Router {
       if (existingPid) {
         const existing = await service.getPlayerSession(existingPid);
         if (existing) {
+          const sessionToken = setSessionCookie(req, res, existing.player.playerId);
           res.json({
             authenticated: true,
             player: existing.player,
+            sessionToken,
             event: existing.event,
             rewardConfig: service.getRewardConfig(),
             storage: service.getStorageMetadata(),
@@ -91,10 +139,11 @@ export function createRescueRouter(service: RescueService): express.Router {
       }
 
       const created = await service.createGuestSession();
-      setSessionCookie(req, res, created.player.playerId);
+      const sessionToken = setSessionCookie(req, res, created.player.playerId);
       res.status(201).json({
         authenticated: true,
         player: created.player,
+        sessionToken,
         event: created.event,
         rewardConfig: service.getRewardConfig(),
         storage: service.getStorageMetadata(),
@@ -108,10 +157,11 @@ export function createRescueRouter(service: RescueService): express.Router {
     try {
       // Creates a fresh server Guest session rather than letting a user drop to an arbitrary record
       const created = await service.createGuestSession();
-      setSessionCookie(req, res, created.player.playerId);
+      const sessionToken = setSessionCookie(req, res, created.player.playerId);
       res.status(201).json({
         authenticated: true,
         player: created.player,
+        sessionToken,
         event: created.event,
         rewardConfig: service.getRewardConfig(),
         storage: service.getStorageMetadata(),
@@ -138,8 +188,13 @@ export function createRescueRouter(service: RescueService): express.Router {
 
   router.post('/session/wallet/challenge', rateLimit('wchallenge', 30, 60_000), async (req, res) => {
     try {
+      const pid = requirePlayerId(req);
+      const session = await service.getPlayerSession(pid);
+      if (!session) {
+        throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
+      }
       const body = req.body as Record<string, unknown>;
-      const challenge = await service.createWalletChallenge(String(body?.address ?? ''));
+      const challenge = await service.createWalletChallenge(String(body?.address ?? ''), pid);
       res.json(challenge);
     } catch (err) {
       sendServiceError(res, err);
@@ -149,7 +204,7 @@ export function createRescueRouter(service: RescueService): express.Router {
   router.post('/session/wallet/verify', rateLimit('wverify', 20, 60_000), async (req, res) => {
     try {
       const body = req.body as Record<string, unknown>;
-      const currentPlayerId = readSessionPlayerId(req);
+      const currentPlayerId = requirePlayerId(req);
       const result = await service.verifyWalletSignatureAndBind({
         challengeId: String(body?.challengeId ?? ''),
         address: String(body?.address ?? ''),
@@ -181,12 +236,13 @@ export function createRescueRouter(service: RescueService): express.Router {
         return;
       }
 
-      setSessionCookie(req, res, result.player.playerId);
+      const sessionToken = setSessionCookie(req, res, result.player.playerId);
       res.json({
         authenticated: true,
         upgradedGuest: result.upgradedGuest,
         switchedToExistingWallet: result.switchedToExistingWallet,
         player: result.player,
+        sessionToken,
         event: result.event,
         rewardConfig: service.getRewardConfig(),
         storage: service.getStorageMetadata(),
@@ -211,12 +267,13 @@ export function createRescueRouter(service: RescueService): express.Router {
       }
 
       const switched = await service.confirmWalletSwitch(payload.walletPlayerId);
-      setSessionCookie(req, res, switched.player.playerId);
+      const sessionToken = setSessionCookie(req, res, switched.player.playerId);
       res.json({
         authenticated: true,
         upgradedGuest: false,
         switchedToExistingWallet: true,
         player: switched.player,
+        sessionToken,
         event: switched.event,
         rewardConfig: service.getRewardConfig(),
         storage: service.getStorageMetadata(),
@@ -229,19 +286,86 @@ export function createRescueRouter(service: RescueService): express.Router {
   /* ------------------------------------------------------------------ */
   /* AUTHORITATIVE OFF-CHAIN ECONOMY (PRESERVED RATES, 0 INITIAL COINS) */
   /* ------------------------------------------------------------------ */
+  router.post('/economy/story-start', rateLimit('story_start', 30, 60_000), async (req, res) => {
+    try {
+      const pid = requirePlayerId(req);
+      const session = await service.getPlayerSession(pid);
+      if (!session) {
+        throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const levelId = String(body?.levelId ?? '');
+      const mode = body?.mode;
+      if (mode !== 'story' && mode !== 'rescue') {
+        throw createStorageError('Invalid mode.', 400, 'MODE_MISMATCH');
+      }
+      const started = await service.startStoryRun(pid, levelId, mode);
+      res.status(201).json(started);
+    } catch (err) {
+      sendServiceError(res, err);
+    }
+  });
+
   router.post('/economy/story-complete', rateLimit('story', 30, 60_000), async (req, res) => {
     try {
       const pid = requirePlayerId(req);
-      const body = req.body as Record<string, unknown>;
-      const outcome = await service.recordStoryComplete(pid, {
+      const session = await service.getPlayerSession(pid);
+      if (!session) {
+        throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const payload = {
         idempotencyKey: String(body?.idempotencyKey ?? ''),
+        storyRunId: typeof body?.storyRunId === 'string' ? body.storyRunId : '',
         levelId: String(body?.levelId ?? ''),
-        mode: body?.mode === 'rescue' ? 'rescue' : 'story',
+        mode: (body?.mode === 'rescue' ? 'rescue' : body?.mode === 'story' ? 'story' : '') as
+          | 'story'
+          | 'rescue',
         won: Boolean(body?.won),
         stageCoins: Number(body?.stageCoins ?? 0),
         suiShardsEarned: Number(body?.suiShardsEarned ?? 0),
         durationSec: Number(body?.durationSec ?? 0),
+      };
+      if (payload.mode !== 'story' && payload.mode !== 'rescue') {
+        throw createStorageError('Invalid mode.', 400, 'MODE_MISMATCH');
+      }
+
+      if (session.player.authProvider === 'guest') {
+        const pendingOutcome = await service.recordPendingStoryReward(pid, payload, {
+          requireServerRun: true,
+        });
+        res.json(pendingOutcome);
+        return;
+      }
+
+      const outcome = await service.recordStoryComplete(pid, payload, {
+        requireServerRun: true,
       });
+      const pending = outcome.player.pendingStoryRewards || [];
+      const totalPendingCoins = pending.reduce((sum, p) => sum + p.coinsPending, 0);
+      const totalPendingXp = pending.reduce((sum, p) => sum + p.xpPending, 0);
+      res.json({
+        status: 'claimed',
+        ...outcome,
+        pendingRewards: pending,
+        totalPendingCoins,
+        totalPendingXp,
+      });
+    } catch (err) {
+      sendServiceError(res, err);
+    }
+  });
+
+  router.post('/economy/claim-pending-rewards', rateLimit('claim_pending', 20, 60_000), async (req, res) => {
+    try {
+      const pid = requirePlayerId(req);
+      const body = (req.body || {}) as Record<string, unknown>;
+      const idempotencyKey =
+        typeof body?.idempotencyKey === 'string' && body.idempotencyKey.trim()
+          ? body.idempotencyKey.trim()
+          : undefined;
+      const outcome = await service.claimPendingStoryRewards(pid, { idempotencyKey });
       res.json(outcome);
     } catch (err) {
       sendServiceError(res, err);
@@ -309,6 +433,17 @@ export function createRescueRouter(service: RescueService): express.Router {
   router.post('/rescue/enter', rateLimit('enter', 15, 60_000), async (req, res) => {
     try {
       const pid = requirePlayerId(req);
+      const session = await service.getPlayerSession(pid);
+      if (!session) {
+        throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
+      }
+      if (session.player.authProvider === 'guest') {
+        throw createStorageError(
+          'Authentication is required before purchasing Rescue Mode entry. Please sign in first.',
+          401,
+          'AUTH_REQUIRED'
+        );
+      }
       const body = req.body as Record<string, unknown>;
       const result = await service.purchaseRescueEntry(pid, String(body?.idempotencyKey ?? ''));
       res.json(result);
@@ -396,6 +531,78 @@ export function createRescueRouter(service: RescueService): express.Router {
         String(body?.idempotencyKey ?? '')
       );
       res.json(result);
+    } catch (err) {
+      sendServiceError(res, err);
+    }
+  });
+
+  router.get('/leaderboard', (req, res) => {
+    const modeFilter = req.query.mode;
+    const filtered =
+      modeFilter === 'story' || modeFilter === 'rescue'
+        ? leaderboardEntries.filter((entry) => entry.mode === modeFilter)
+        : leaderboardEntries;
+    res.json({
+      verification: 'Offchain Verified',
+      entries: filtered.slice(0, 25).map(({ runId: _runId, ...publicEntry }) => publicEntry),
+    });
+  });
+
+  router.post('/leaderboard', rateLimit('leaderboard', 20, 60_000), async (req, res) => {
+    try {
+      const pid = requirePlayerId(req);
+      const session = await service.getPlayerSession(pid);
+      if (!session) {
+        throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const mode = body?.mode;
+      const levelId = typeof body?.levelId === 'string' ? body.levelId.trim().slice(0, 40) : '';
+      const runId = typeof body?.runId === 'string' ? body.runId.trim().slice(0, 80) : undefined;
+
+      if (mode !== 'story' && mode !== 'rescue') {
+        throw createStorageError('Invalid mode.', 400, 'INVALID_MODE');
+      }
+      if (!levelId || !/^[a-z0-9_-]+$/i.test(levelId)) {
+        throw createStorageError('Invalid levelId.', 400, 'INVALID_LEVEL');
+      }
+
+      const verified = await service.consumeVerifiedLeaderboardRun(pid, {
+        levelId,
+        mode,
+        runId,
+      });
+
+      if (leaderboardEntries.some((existing) => existing.runId && existing.runId === verified.runId)) {
+        throw createStorageError(
+          'This run score has already been submitted to the leaderboard.',
+          409,
+          'LEADERBOARD_DUPLICATE_RUN'
+        );
+      }
+
+      const storedEntry: StoredLeaderboardEntry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        runId: verified.runId,
+        playerName: verified.playerName,
+        mode: verified.mode,
+        levelId: verified.levelId,
+        score: verified.score,
+        durationSec: verified.durationSec,
+        coins: verified.coins,
+        authType: verified.authType,
+        verification: 'Offchain Verified',
+        createdAt: new Date().toISOString(),
+      };
+
+      leaderboardEntries = [...leaderboardEntries, storedEntry]
+        .sort((a, b) => b.score - a.score || a.durationSec - b.durationSec)
+        .slice(0, 100);
+      saveLeaderboard();
+
+      const { runId: _hiddenRunId, ...publicEntry } = storedEntry;
+      res.status(201).json({ entry: publicEntry });
     } catch (err) {
       sendServiceError(res, err);
     }

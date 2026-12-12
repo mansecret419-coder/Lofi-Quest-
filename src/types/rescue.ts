@@ -122,6 +122,64 @@ export interface RescueRewardConfig {
   tiers: RescueRewardTierConfig[];
 }
 
+export interface ActiveStoryRun {
+  runId: string;
+  levelId: string;
+  mode: 'story' | 'rescue';
+  startedAt: string;
+  startedAtMs: number;
+  expiresAtMs: number;
+}
+
+export interface VerifiedStoryRunSummary {
+  runId: string;
+  levelId: string;
+  mode: 'story' | 'rescue';
+  coins: number;
+  durationSec: number;
+  objectiveCount: number;
+  score: number;
+  completedAt: string;
+  submittedToLeaderboard?: boolean;
+}
+
+export interface StoryRunStartResponse {
+  ok: boolean;
+  runId: string;
+  levelId: string;
+  mode: 'story' | 'rescue';
+  startedAt: string;
+  expiresAt: string;
+}
+
+export interface PendingStoryReward {
+  rewardId: string;
+  idempotencyKey: string;
+  levelId: string;
+  levelCode: string;
+  levelTitle: string;
+  mode: 'story' | 'rescue';
+  won: boolean;
+  coinsPending: number;
+  xpPending: number;
+  suiShardsPending: number;
+  durationSec: number;
+  completedAt: string;
+}
+
+export interface ClaimedStoryReward {
+  rewardId: string;
+  idempotencyKey: string;
+  levelId: string;
+  mode: 'story' | 'rescue';
+  won: boolean;
+  coinsGranted: number;
+  xpGranted: number;
+  suiShardsGranted: number;
+  claimedAt: string;
+  claimedByPlayerId: string;
+}
+
 export interface PlayerServerSnapshot {
   playerId: string;
   name: string;
@@ -140,6 +198,8 @@ export interface PlayerServerSnapshot {
   inventory: InventoryItem[];
   claimedDailyDay: number;
   lastDailyClaimDate: string | null;
+  pendingStoryRewards?: PendingStoryReward[];
+  claimedStoryRewards?: ClaimedStoryReward[];
   rescue: RescueExpeditionState;
 }
 
@@ -152,6 +212,7 @@ export interface RescueStorageMetadata {
 export interface ServerSessionPayload {
   authenticated: boolean;
   player: PlayerServerSnapshot | null;
+  sessionToken?: string;
   event: RescueEventStatus;
   rewardConfig: RescueRewardConfig;
   storage: RescueStorageMetadata;
@@ -162,6 +223,34 @@ export interface WalletAccountSummary {
   coins: number;
   completedStages: number;
   rescueAttempts: number;
+  pendingCoins?: number;
+  pendingXp?: number;
+  pendingQuests?: number;
+}
+
+export interface StoryCompleteResponse {
+  status: 'claimed' | 'pending_auth';
+  player: PlayerServerSnapshot;
+  coinsGranted: number;
+  xpGranted: number;
+  idempotentReplay: boolean;
+  storyRunId?: string;
+  pendingReward?: PendingStoryReward;
+  pendingRewards?: PendingStoryReward[];
+  totalPendingCoins?: number;
+  totalPendingXp?: number;
+}
+
+export interface ClaimPendingRewardsResponse {
+  ok: boolean;
+  idempotentReplay: boolean;
+  claimedCount: number;
+  coinsGranted: number;
+  xpGranted: number;
+  suiShardsGranted: number;
+  claimedRewards: ClaimedStoryReward[];
+  remainingPendingRewards: PendingStoryReward[];
+  player: PlayerServerSnapshot;
 }
 
 export interface WalletVerifyResponse {
@@ -175,6 +264,7 @@ export interface WalletVerifyResponse {
   existingWalletSummary?: WalletAccountSummary;
   message?: string;
   player: PlayerServerSnapshot | null;
+  sessionToken?: string;
   event: RescueEventStatus;
   rewardConfig: RescueRewardConfig;
   storage: RescueStorageMetadata;

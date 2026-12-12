@@ -88,6 +88,7 @@ export function createDefaultProfile(): PlayerProfile {
     ],
     claimedDailyDay: 0,
     lastDailyClaimDate: null,
+    pendingStoryRewards: [],
     settings: { ...DEFAULT_SETTINGS },
   };
 }
@@ -136,6 +137,7 @@ export function mergeServerSnapshotIntoProfile(
     inventory: server.inventory.map((i) => ({ ...i })),
     claimedDailyDay: server.claimedDailyDay,
     lastDailyClaimDate: server.lastDailyClaimDate,
+    pendingStoryRewards: (server.pendingStoryRewards || []).map((p) => ({ ...p })),
   };
   saveProfile(merged);
   return merged;

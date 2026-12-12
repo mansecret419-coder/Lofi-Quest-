@@ -133,6 +133,13 @@ export function FrostpeakRescueExpeditionScreen({
   const rescueStateRef = useRef(rescueState);
   rescueStateRef.current = rescueState;
 
+  const onSyncServerPlayerRef = useRef(onSyncServerPlayer);
+  onSyncServerPlayerRef.current = onSyncServerPlayer;
+  const runStartGuardRef = useRef<{
+    completedKey: string | null;
+    inFlightKey: string | null;
+  }>({ completedKey: null, inFlightKey: null });
+
   const activeRunIdRef = useRef<string | null>(rescueState.activeRun?.runId ?? null);
   const failIdempotencyRef = useRef<string | null>(null);
   const skinRef = useRef(skin);
@@ -146,6 +153,8 @@ export function FrostpeakRescueExpeditionScreen({
 
   const [spawnSide, setSpawnSide] = useState<'left' | 'right'>('left');
   const [sceneBootKey, setSceneBootKey] = useState(1);
+  const [runStartNonce, setRunStartNonce] = useState(0);
+  const [runStartError, setRunStartError] = useState<string | null>(null);
 
   const [hudHearts, setHudHearts] = useState(rescueState.activeRun?.hearts ?? 3);
   const [nearbyPrompt, setNearbyPrompt] = useState<string | null>(null);
@@ -251,31 +260,61 @@ export function FrostpeakRescueExpeditionScreen({
     sceneRef.current?.syncWithRescueState(rescueState);
   }, [rescueState]);
 
-  // Start or resume authoritative server Rescue Run whenever entering an area with active attempts
+  const hasAttempts = rescueState.rescueAttempts > 0;
+  const isEventActive = Boolean(rescueEvent?.active);
+  const hasBlockingFailure = Boolean(failureModal || pendingFailureRetry);
+  const runLifecycleKey = `${activeArea}:${sceneBootKey}:${runStartNonce}`;
+
+  // Start or resume authoritative server Rescue Run once per active area & run lifecycle
   useEffect(() => {
-    if (rescueState.rescueAttempts <= 0 || !rescueEvent?.active) return;
+    if (!hasAttempts || !isEventActive || hasBlockingFailure) return;
+    if (
+      runStartGuardRef.current.completedKey === runLifecycleKey ||
+      runStartGuardRef.current.inFlightKey === runLifecycleKey
+    ) {
+      return;
+    }
+
     let cancelled = false;
+    runStartGuardRef.current.inFlightKey = runLifecycleKey;
+    setRunStartError(null);
+
+    if (rescueStateRef.current.activeRun?.area !== activeArea) {
+      activeRunIdRef.current = null;
+    }
+
     startRescueMissionRun(activeArea)
       .then((res) => {
         if (cancelled) return;
+        runStartGuardRef.current.inFlightKey = null;
+        runStartGuardRef.current.completedKey = runLifecycleKey;
         activeRunIdRef.current = res.activeRun.runId;
         initialHeartsRef.current = res.activeRun.hearts;
         setHudHearts(res.activeRun.hearts);
         sceneRef.current?.syncHearts(res.activeRun.hearts);
-        onSyncServerPlayer(res.player, res.event);
+        onSyncServerPlayerRef.current(res.player, res.event);
       })
       .catch((err) => {
-        if (!cancelled) {
-          setStatusNotice({
-            ok: false,
-            text: err instanceof Error ? err.message : 'Unable to start server Rescue run.',
-          });
+        if (cancelled) return;
+        if (runStartGuardRef.current.inFlightKey === runLifecycleKey) {
+          runStartGuardRef.current.inFlightKey = null;
         }
+        const message =
+          err instanceof Error ? err.message : 'Unable to start server Rescue run.';
+        setRunStartError(message);
+        setStatusNotice({
+          ok: false,
+          text: message,
+        });
       });
+
     return () => {
       cancelled = true;
+      if (runStartGuardRef.current.inFlightKey === runLifecycleKey) {
+        runStartGuardRef.current.inFlightKey = null;
+      }
     };
-  }, [activeArea, sceneBootKey, rescueState.rescueAttempts, rescueEvent?.active, onSyncServerPlayer]);
+  }, [activeArea, runLifecycleKey, hasAttempts, isEventActive, hasBlockingFailure]);
 
   const persistState = useCallback(
     (
@@ -532,12 +571,12 @@ export function FrostpeakRescueExpeditionScreen({
       if (!runId) return;
       try {
         const res = await reportRescueHeartLoss({ runId, fromHearts, toHearts });
-        onSyncServerPlayer(res.player);
+        onSyncServerPlayerRef.current(res.player);
       } catch {
         // Server fail endpoint includes atomic 2->1->0 recovery if a heart report drops transiently
       }
     },
-    [onSyncServerPlayer]
+    []
   );
 
   const handleAllHeartsLost = useCallback(
@@ -564,7 +603,7 @@ export function FrostpeakRescueExpeditionScreen({
         activeRunIdRef.current = null;
         failIdempotencyRef.current = null;
         setPendingFailureRetry(null);
-        onSyncServerPlayer(res.player, res.event);
+        onSyncServerPlayerRef.current(res.player, res.event);
         setFailureModal({
           reason,
           remainingAttempts: res.remainingAttempts,
@@ -582,7 +621,7 @@ export function FrostpeakRescueExpeditionScreen({
         });
       }
     },
-    [onSyncServerPlayer]
+    []
   );
 
   const callbacksRef = useRef({
@@ -955,13 +994,25 @@ export function FrostpeakRescueExpeditionScreen({
           <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 max-w-xl w-[92%] flex flex-col items-center gap-1 pointer-events-none">
             {statusNotice && (
               <div
-                className={`px-3 py-1 rounded-xl text-xs font-extrabold border shadow-lg text-center ${
+                className={`px-3 py-1 rounded-xl text-xs font-extrabold border shadow-lg text-center flex items-center justify-center gap-2 ${
                   statusNotice.ok
                     ? 'bg-emerald-950/95 border-emerald-400/60 text-emerald-100'
                     : 'bg-rose-950/95 border-rose-400/60 text-rose-100'
                 }`}
               >
-                {statusNotice.text}
+                <span>{statusNotice.text}</span>
+                {!statusNotice.ok && runStartError && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRunStartError(null);
+                      setRunStartNonce((n) => n + 1);
+                    }}
+                    className="pointer-events-auto px-2 py-0.5 rounded bg-rose-200 text-slate-950 font-black text-[11px]"
+                  >
+                    Retry
+                  </button>
+                )}
               </div>
             )}
             {(nearbyPrompt || hintBanner) && (

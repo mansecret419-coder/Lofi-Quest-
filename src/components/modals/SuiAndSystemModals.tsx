@@ -595,11 +595,21 @@ export function AccountLinkModal({
             <div className="font-extrabold text-amber-200">
               Wallet Already Linked to an Existing Account
             </div>
-            <p className="text-[11px] leading-snug">{pendingSwitch.message}</p>
+            <p className="text-[11px] leading-snug">
+              {pendingSwitch.message}
+              {(pendingSwitch.guestSummary.pendingQuests ?? 0) > 0
+                ? ' Pending Guest rewards stay separate and cannot be merged into an existing wallet account.'
+                : ''}
+            </p>
             <div className="grid grid-cols-2 gap-2 text-[11px]">
               <div className="rounded-lg bg-[#071326] border border-sky-400/35 p-2">
                 <div className="font-black text-sky-200">Current Guest</div>
                 <div>Lv. {pendingSwitch.guestSummary.level} &bull; {pendingSwitch.guestSummary.coins} Coins</div>
+                {(pendingSwitch.guestSummary.pendingQuests ?? 0) > 0 && (
+                  <div className="text-amber-300 font-bold">
+                    +{pendingSwitch.guestSummary.pendingCoins ?? 0} Pending Coins ({pendingSwitch.guestSummary.pendingQuests} quests)
+                  </div>
+                )}
                 <div>{pendingSwitch.guestSummary.completedStages} stages cleared</div>
               </div>
               <div className="rounded-lg bg-[#071326] border border-cyan-400/45 p-2">

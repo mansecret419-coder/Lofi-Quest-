@@ -222,24 +222,50 @@ export function parseCookies(req: Request): Record<string, string> {
   return result;
 }
 
+function readBearerToken(req: Request): string | null {
+  const auth = req.headers.authorization;
+  if (typeof auth !== 'string') return null;
+  const match = auth.match(/^Bearer\s+([^\s]+)$/i);
+  return match ? match[1].trim() : null;
+}
+
 export function readSessionPlayerId(req: Request): string | null {
   const cookies = parseCookies(req);
-  const rawToken = cookies[COOKIE_NAME];
-  if (!rawToken) return null;
-  const verified = verifySessionToken(rawToken);
-  return verified ? verified.pid : null;
+  const rawCookieToken = cookies[COOKIE_NAME];
+  const verifiedCookie = rawCookieToken ? verifySessionToken(rawCookieToken) : null;
+
+  const rawBearerToken = readBearerToken(req);
+  const verifiedBearer = rawBearerToken ? verifySessionToken(rawBearerToken) : null;
+
+  if (verifiedCookie && verifiedBearer) {
+    if (verifiedCookie.pid === verifiedBearer.pid) {
+      return verifiedCookie.pid;
+    }
+    return verifiedBearer.iat >= verifiedCookie.iat ? verifiedBearer.pid : verifiedCookie.pid;
+  }
+  if (verifiedBearer) return verifiedBearer.pid;
+  if (verifiedCookie) return verifiedCookie.pid;
+  return null;
 }
 
 function isHttpsRequest(req: Request): boolean {
   if (req.secure) return true;
-  const forwarded = String(req.headers['x-forwarded-proto'] || '')
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
     .split(',')[0]
     .trim()
     .toLowerCase();
-  return forwarded === 'https';
+  if (forwardedProto === 'https') return true;
+  const forwarded = String(req.headers.forwarded || '').toLowerCase();
+  if (/proto=https\b/.test(forwarded)) return true;
+  if (String(req.headers['x-forwarded-ssl'] || '').trim().toLowerCase() === 'on') return true;
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim().toLowerCase() : '';
+  if (origin.startsWith('https://')) return true;
+  const referer = typeof req.headers.referer === 'string' ? req.headers.referer.trim().toLowerCase() : '';
+  if (referer.startsWith('https://')) return true;
+  return false;
 }
 
-export function setSessionCookie(req: Request, res: Response, playerId: string): void {
+export function setSessionCookie(req: Request, res: Response, playerId: string): string {
   const token = signSessionToken(playerId);
   const https = isHttpsRequest(req);
   const attrs = [
@@ -253,6 +279,7 @@ export function setSessionCookie(req: Request, res: Response, playerId: string):
     attrs.push('Secure', 'Partitioned');
   }
   res.setHeader('Set-Cookie', attrs.join('; '));
+  return token;
 }
 
 export function clearSessionCookie(req: Request, res: Response): void {
