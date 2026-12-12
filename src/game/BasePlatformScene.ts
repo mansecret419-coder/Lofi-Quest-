@@ -80,6 +80,8 @@ export abstract class BasePlatformScene extends Phaser.Scene {
   protected worldWidth = 2800;
   protected worldHeight = 760;
   private lastHudPushAt = 0;
+  private lastFootstepAt = 0;
+  private lastEnemySfxAt = 0;
 
   public init(data?: Partial<SceneLaunchData>) {
     this.launchData = {
@@ -118,6 +120,8 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     this.lastTouchInteract = false;
     this.pendingTouchInteract = false;
     this.lastHudPushAt = 0;
+    this.lastFootstepAt = 0;
+    this.lastEnemySfxAt = 0;
     this.domInput = { left: false, right: false };
     this.domJustPressed = { jump: false, interact: false, pause: false };
     this.activeHint = null;
@@ -461,7 +465,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
       pBody.setVelocityY(-410);
       this.playPlayerAnim('lofi-jump', true);
       this.coinsCollected += 20;
-      soundFx.interact();
+      soundFx.combat();
       slime.destroy();
       this.pushHud(true);
       return;
@@ -598,6 +602,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
 
     if (!this.wasGrounded && onGround && this.prevVelocityY > 180) {
       this.landUntil = time + 140;
+      soundFx.land();
     }
     if (onGround) {
       this.coyoteUntil = time + 115;
@@ -676,6 +681,11 @@ export abstract class BasePlatformScene extends Phaser.Scene {
       this.playPlayerAnim('lofi-idle');
     }
 
+    if (onGround && movingHorizontally && Math.abs(pBody.velocity.x) > 45 && time - this.lastFootstepAt >= 235) {
+      this.lastFootstepAt = time;
+      soundFx.footstep();
+    }
+
     this.wasGrounded = onGround;
     this.prevVelocityY = pBody.velocity.y;
 
@@ -689,9 +699,17 @@ export abstract class BasePlatformScene extends Phaser.Scene {
       if (slime.x <= minX) {
         slime.setVelocityX(Math.abs(speed));
         slime.setFlipX(false);
+        if (Math.abs(slime.x - this.player.x) < 420 && time - this.lastEnemySfxAt > 2000) {
+          this.lastEnemySfxAt = time;
+          soundFx.enemy();
+        }
       } else if (slime.x >= maxX) {
         slime.setVelocityX(-Math.abs(speed));
         slime.setFlipX(true);
+        if (Math.abs(slime.x - this.player.x) < 420 && time - this.lastEnemySfxAt > 2000) {
+          this.lastEnemySfxAt = time;
+          soundFx.enemy();
+        }
       }
       slime.setTexture(Math.floor(time / 240) % 2 === 0 ? 'slime-0' : 'slime-1');
     }

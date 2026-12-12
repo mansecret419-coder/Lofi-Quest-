@@ -9,11 +9,32 @@ export type ScreenId =
   | 'frostpeakFieldKit'
   | 'frostpeakExpedition'
   | 'worldMap'
-  | 'gameplay';
+  | 'gameplay'
+  | 'communityHub'
+  | 'memeStudio'
+  | 'ctTranslator'
+  | 'settings';
 
 export type GameMode = 'story' | 'rescue';
 
 export type AuthProviderType = 'guest' | 'google' | 'apple' | 'wallet';
+
+export type AudioCategoryKey =
+  | 'footsteps'
+  | 'jump'
+  | 'combat'
+  | 'enemy'
+  | 'damage'
+  | 'collect'
+  | 'environment'
+  | 'ui';
+
+export interface AudioCategorySetting {
+  enabled: boolean;
+  volume: number;
+}
+
+export type AudioCategoryMap = Record<AudioCategoryKey, AudioCategorySetting>;
 
 export interface PlayerCosmetic {
   id: string;
@@ -40,8 +61,11 @@ export interface InventoryItem {
 
 export interface PlayerSettings {
   soundEnabled: boolean;
+  masterVolume: number;
+  musicEnabled: boolean;
   musicVolume: number;
   sfxVolume: number;
+  audioCategories: AudioCategoryMap;
   reducedMotion: boolean;
   showTouchControls: 'auto' | 'always' | 'keyboard_only';
 }

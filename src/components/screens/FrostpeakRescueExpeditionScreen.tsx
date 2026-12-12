@@ -437,6 +437,7 @@ export function FrostpeakRescueExpeditionScreen({
         return nextState;
       }, `${completed.obstacle.title} cleared!`);
       if (saved) {
+        soundFx.combat();
         soundFx.rescue();
         setSelectedSlotIndex(null);
       }
@@ -473,6 +474,7 @@ export function FrostpeakRescueExpeditionScreen({
       }
       const saved = await persistState(nextState, msg);
       if (saved) {
+        soundFx.combat();
         soundFx.rescue();
         setSelectedSlotIndex(null);
       }

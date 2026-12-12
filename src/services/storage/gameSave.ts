@@ -1,6 +1,14 @@
 import { COSMETIC_CATALOG } from '../../data/cosmetics';
 import { ALL_LEVELS, STORY_PRIMARY_LEVEL } from '../../data/levels';
-import { AuthProviderType, InventoryItem, PlayerProfile, PlayerSettings, RunResult } from '../../types/game';
+import {
+  AudioCategoryKey,
+  AudioCategoryMap,
+  AuthProviderType,
+  InventoryItem,
+  PlayerProfile,
+  PlayerSettings,
+  RunResult,
+} from '../../types/game';
 import { LevelConfig } from '../../types/levels';
 import { PlayerServerSnapshot } from '../../types/rescue';
 
@@ -8,13 +16,72 @@ const STORAGE_KEY = 'lofi_quest_save_v1';
 
 export const ORDERED_LEVEL_IDS: string[] = ALL_LEVELS.map((lvl) => lvl.id);
 
+export const DEFAULT_AUDIO_CATEGORIES: AudioCategoryMap = {
+  footsteps: { enabled: true, volume: 0.8 },
+  jump: { enabled: true, volume: 0.85 },
+  combat: { enabled: true, volume: 0.9 },
+  enemy: { enabled: true, volume: 0.8 },
+  damage: { enabled: true, volume: 0.9 },
+  collect: { enabled: true, volume: 0.85 },
+  environment: { enabled: true, volume: 0.75 },
+  ui: { enabled: true, volume: 0.75 },
+};
+
 export const DEFAULT_SETTINGS: PlayerSettings = {
   soundEnabled: true,
-  musicVolume: 0.65,
-  sfxVolume: 0.75,
+  masterVolume: 0.85,
+  musicEnabled: true,
+  musicVolume: 0.55,
+  sfxVolume: 0.8,
+  audioCategories: {
+    footsteps: { ...DEFAULT_AUDIO_CATEGORIES.footsteps },
+    jump: { ...DEFAULT_AUDIO_CATEGORIES.jump },
+    combat: { ...DEFAULT_AUDIO_CATEGORIES.combat },
+    enemy: { ...DEFAULT_AUDIO_CATEGORIES.enemy },
+    damage: { ...DEFAULT_AUDIO_CATEGORIES.damage },
+    collect: { ...DEFAULT_AUDIO_CATEGORIES.collect },
+    environment: { ...DEFAULT_AUDIO_CATEGORIES.environment },
+    ui: { ...DEFAULT_AUDIO_CATEGORIES.ui },
+  },
   reducedMotion: false,
   showTouchControls: 'auto',
 };
+
+function clampUnit(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.min(1, value))
+    : fallback;
+}
+
+export function mergeSettingsWithDefaults(raw?: Partial<PlayerSettings> | null): PlayerSettings {
+  const input = raw || {};
+  const rawCats = (input.audioCategories || {}) as Partial<AudioCategoryMap>;
+  const audioCategories = {} as AudioCategoryMap;
+  (Object.keys(DEFAULT_AUDIO_CATEGORIES) as AudioCategoryKey[]).forEach((key) => {
+    const def = DEFAULT_AUDIO_CATEGORIES[key];
+    const cur = rawCats[key];
+    audioCategories[key] = {
+      enabled: typeof cur?.enabled === 'boolean' ? cur.enabled : def.enabled,
+      volume: clampUnit(cur?.volume, def.volume),
+    };
+  });
+
+  return {
+    soundEnabled: typeof input.soundEnabled === 'boolean' ? input.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
+    masterVolume: clampUnit(input.masterVolume, DEFAULT_SETTINGS.masterVolume),
+    musicEnabled: typeof input.musicEnabled === 'boolean' ? input.musicEnabled : DEFAULT_SETTINGS.musicEnabled,
+    musicVolume: clampUnit(input.musicVolume, DEFAULT_SETTINGS.musicVolume),
+    sfxVolume: clampUnit(input.sfxVolume, DEFAULT_SETTINGS.sfxVolume),
+    audioCategories,
+    reducedMotion: typeof input.reducedMotion === 'boolean' ? input.reducedMotion : DEFAULT_SETTINGS.reducedMotion,
+    showTouchControls:
+      input.showTouchControls === 'always' ||
+      input.showTouchControls === 'keyboard_only' ||
+      input.showTouchControls === 'auto'
+        ? input.showTouchControls
+        : DEFAULT_SETTINGS.showTouchControls,
+  };
+}
 
 /**
  * Sequential progression rule across all 3 islands (1-1..1-5 -> 2-1..2-5 -> 3-1..3-5).
@@ -105,10 +172,7 @@ export function loadProfile(): PlayerProfile {
     return {
       ...defaults,
       name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim().slice(0, 20) : defaults.name,
-      settings: {
-        ...DEFAULT_SETTINGS,
-        ...(parsed.settings || {}),
-      },
+      settings: mergeSettingsWithDefaults(parsed.settings),
     };
   } catch {
     return createDefaultProfile();

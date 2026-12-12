@@ -23,6 +23,7 @@ import { LeaderboardEntry, PlayerProfile, PlayerSettings } from '../../types/gam
 import { ConfigStatusResponse, KioskListingItem } from '../../types/sui';
 import type { WalletBindOutcome, WalletSwitchPrompt } from '../../App';
 import { GoldCoinIcon, SuiDropletIcon } from '../common/LofiArtwork';
+import { AudioSettingsPanel } from '../settings/AudioSettingsPanel';
 import { soundFx } from '../../utils/audio';
 
 /* ------------------------------------------------------------------ */
@@ -337,7 +338,7 @@ export function LeaderboardModal({ onClose }: { onClose: () => void }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 3. SETTINGS MODAL (Audio, Controls, Account Upgrade, Walrus)       */
+/* 3. SETTINGS MODAL (In-Game Pause & Quick Overlay)                  */
 /* ------------------------------------------------------------------ */
 export function SettingsModal({
   profile,
@@ -354,149 +355,53 @@ export function SettingsModal({
   onDisconnectAccount: () => void;
   onClose: () => void;
 }) {
-  const [walrusMsg, setWalrusMsg] = useState<string | null>(null);
-  const s = profile.settings;
-  const activeAddr = profile.walletAddress || profile.zkLoginAddress;
-
-  const handleWalrusBackup = async () => {
-    soundFx.click();
-    const res = await uploadSaveToWalrus({
-      name: profile.name,
-      level: profile.level,
-      xp: profile.xp,
-      coins: profile.coins,
-      completedLevelIds: profile.completedLevelIds,
-    });
-    setWalrusMsg(res.message);
-  };
-
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5 flex flex-col gap-3.5">
-        <div className="flex items-center justify-between">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+      <div className="navy-panel rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-4 sm:p-5 flex flex-col gap-3.5">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Settings className="w-5 h-5 text-cyan-300" />
-            <h2 className="font-display font-bold text-2xl text-white">SETTINGS</h2>
+            <div>
+              <h2 className="font-display font-bold text-xl sm:text-2xl text-white leading-none">
+                AUDIO &amp; GAME SETTINGS
+              </h2>
+              <p className="text-[11px] text-sky-200/75 font-semibold mt-0.5">
+                Changes apply immediately without restarting your current level.
+              </p>
+            </div>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              soundFx.click();
+              onClose();
+            }}
             aria-label="Close settings"
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200"
+            className="min-w-[36px] min-h-[36px] p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200 flex items-center justify-center"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Audio Toggle + SFX Slider */}
-        <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-extrabold text-white">Sound Effects</span>
-            <button
-              type="button"
-              onClick={() => onUpdateSettings({ ...s, soundEnabled: !s.soundEnabled })}
-              className={`px-3 py-1 rounded-lg text-xs font-black ${
-                s.soundEnabled ? 'bg-emerald-400 text-slate-950' : 'bg-slate-700 text-slate-200'
-              }`}
-            >
-              {s.soundEnabled ? 'ON' : 'MUTED'}
-            </button>
-          </div>
-          <label className="flex items-center justify-between gap-3 text-xs font-bold text-sky-200/80">
-            <span>SFX Volume</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={s.sfxVolume}
-              onChange={(e) => onUpdateSettings({ ...s, sfxVolume: Number(e.target.value) })}
-              className="w-36 accent-cyan-400"
-            />
-          </label>
-        </div>
+        <AudioSettingsPanel
+          profile={profile}
+          onUpdateSettings={onUpdateSettings}
+          onOpenAccountLink={onOpenAccountLink}
+          onOpenSetupDiagnostics={onOpenSetupDiagnostics}
+          onDisconnectAccount={onDisconnectAccount}
+        />
 
-        {/* Gameplay Controls & Accessibility */}
-        <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-extrabold text-white">On-Screen Touch Pad</span>
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateSettings({
-                  ...s,
-                  showTouchControls: s.showTouchControls === 'keyboard_only' ? 'auto' : 'keyboard_only',
-                })
-              }
-              className="px-3 py-1 rounded-lg bg-sky-500/25 border border-sky-300/45 text-xs font-extrabold text-cyan-200"
-            >
-              {s.showTouchControls === 'keyboard_only' ? 'Hidden (KB Only)' : 'Visible'}
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-extrabold text-white">Reduced Motion</span>
-            <button
-              type="button"
-              onClick={() => onUpdateSettings({ ...s, reducedMotion: !s.reducedMotion })}
-              className={`px-3 py-1 rounded-lg text-xs font-black ${
-                s.reducedMotion ? 'bg-cyan-400 text-slate-950' : 'bg-slate-800 text-sky-200'
-              }`}
-            >
-              {s.reducedMotion ? 'ENABLED' : 'STANDARD'}
-            </button>
-          </div>
-        </div>
-
-        {/* Account & Optional Cloud/Walrus */}
-        <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3 flex flex-col gap-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-extrabold text-white">Explorer Account</span>
-            <span className="font-mono-num text-cyan-300 font-bold">
-              {activeAddr ? formatShortAddress(activeAddr) : 'Guest (Local Save)'}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={onOpenAccountLink}
-              className="py-1.5 px-2.5 rounded-lg bg-cyan-400/20 hover:bg-cyan-400/35 border border-cyan-300/50 text-xs font-extrabold text-cyan-100 flex items-center justify-center gap-1"
-            >
-              <Link2 className="w-3.5 h-3.5" />
-              {activeAddr ? 'Switch Link' : 'Upgrade Guest'}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleWalrusBackup}
-              className="py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/40 text-xs font-extrabold text-sky-100 flex items-center justify-center gap-1"
-            >
-              <CloudUpload className="w-3.5 h-3.5" />
-              Walrus Backup
-            </button>
-          </div>
-
-          {walrusMsg && <p className="text-[11px] text-amber-200 leading-snug">{walrusMsg}</p>}
-
-          <div className="flex items-center justify-between pt-1">
-            <button
-              type="button"
-              onClick={onOpenSetupDiagnostics}
-              className="text-[11px] font-bold text-cyan-300 underline"
-            >
-              Sui Environment Status
-            </button>
-            {activeAddr && (
-              <button
-                type="button"
-                onClick={onDisconnectAccount}
-                className="text-[11px] font-bold text-rose-300 hover:text-rose-200"
-              >
-                Disconnect to Guest
-              </button>
-            )}
-          </div>
+        <div className="flex justify-end pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.click();
+              onClose();
+            }}
+            className="gold-cta min-h-[40px] px-5 py-2 rounded-xl font-display font-bold text-sm text-slate-950"
+          >
+            Done
+          </button>
         </div>
       </div>
     </div>
