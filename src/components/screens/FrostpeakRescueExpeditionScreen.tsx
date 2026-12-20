@@ -38,6 +38,7 @@ import {
   getNpcRescueStatus,
   getShelteredNpcsInGame,
   isSnareResolved,
+  recordExpeditionPickup,
   resolveExpeditionSnare,
   startVillagerEvacuation,
   transitionExpeditionArea,
@@ -151,7 +152,9 @@ export function FrostpeakRescueExpeditionScreen({
     y: 260,
   });
 
-  const [spawnSide, setSpawnSide] = useState<'left' | 'right'>('left');
+  const spawnSideRef = useRef<'left' | 'right'>('left');
+  const gameRef = useRef<Phaser.Game | null>(null);
+  const gameReadyRef = useRef(false);
   const [sceneBootKey, setSceneBootKey] = useState(1);
   const [runStartNonce, setRunStartNonce] = useState(0);
   const [runStartError, setRunStartError] = useState<string | null>(null);
@@ -542,11 +545,21 @@ export function FrostpeakRescueExpeditionScreen({
         return;
       }
 
+      const prevSide = spawnSideRef.current;
+      spawnSideRef.current = targetIdx < currentIdx ? 'right' : 'left';
       const saved = await persistState(res.nextState, res.message);
       if (saved) {
         soundFx.interact();
-        setSpawnSide(targetIdx < currentIdx ? 'right' : 'left');
+      } else {
+        spawnSideRef.current = prevSide;
       }
+    },
+    [persistState]
+  );
+
+  const handlePickupCoinOrShard = useCallback(
+    async (pickupId: string) => {
+      await persistState((latest) => recordExpeditionPickup(latest, pickupId));
     },
     [persistState]
   );
@@ -635,6 +648,8 @@ export function FrostpeakRescueExpeditionScreen({
     handleFinalEscapeTrigger,
     handleHeartDamaged,
     handleAllHeartsLost,
+    handlePickupCoinOrShard,
+    persistState,
   });
   callbacksRef.current = {
     triggerObstacleAttempt,
@@ -645,20 +660,21 @@ export function FrostpeakRescueExpeditionScreen({
     handleFinalEscapeTrigger,
     handleHeartDamaged,
     handleAllHeartsLost,
+    handlePickupCoinOrShard,
+    persistState,
   };
 
-  // Mount Phaser FrostpeakRescueScene whenever area or restart attempt changes
+  // Mount a single persistent Phaser.Game while the player has active rescue attempts
   useEffect(() => {
     const container = hostRef.current;
-    if (!container || rescueStateRef.current.rescueAttempts <= 0) return;
+    if (!container || !hasAttempts) return;
 
-    let destroyed = false;
     const game = new Phaser.Game({
       type: Phaser.AUTO,
       parent: container,
       width: 1280,
       height: 720,
-      backgroundColor: EXPEDITION_AREAS[activeArea].skyTopColor,
+      backgroundColor: EXPEDITION_AREAS[rescueStateRef.current.currentArea].skyTopColor,
       scale: {
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH,
@@ -673,6 +689,28 @@ export function FrostpeakRescueExpeditionScreen({
       scene: [],
     });
 
+    gameRef.current = game;
+    gameReadyRef.current = Boolean(game.scene?.isBooted);
+    if (!gameReadyRef.current) {
+      game.events.once(Phaser.Core.Events.READY, () => {
+        gameReadyRef.current = true;
+      });
+    }
+
+    return () => {
+      sceneRef.current = null;
+      gameReadyRef.current = false;
+      gameRef.current = null;
+      game.destroy(true);
+    };
+  }, [hasAttempts]);
+
+  // Start or restart FrostpeakRescueScene inside the persistent Phaser.Game on area, retry, or skin change
+  useEffect(() => {
+    const game = gameRef.current;
+    if (!game || !hasAttempts) return;
+
+    let cancelled = false;
     const launchData: FrostpeakSceneLaunchData = {
       levelId: `frostpeak-${activeArea}`,
       levelName: EXPEDITION_AREAS[activeArea].title,
@@ -680,7 +718,7 @@ export function FrostpeakRescueExpeditionScreen({
       cosmetic: skinRef.current,
       touchInput: touchInputRef.current,
       areaId: activeArea,
-      spawnSide,
+      spawnSide: spawnSideRef.current,
       initialHearts: initialHeartsRef.current,
       rescueState: rescueStateRef.current,
       highlightedItemId: null,
@@ -688,12 +726,12 @@ export function FrostpeakRescueExpeditionScreen({
         onHudUpdate: () => {},
         onRunComplete: () => {},
         onTogglePauseRequest: () => {
-          if (!destroyed) setPaused((p) => !p);
+          if (!cancelled) setPaused((p) => !p);
         },
       },
       expeditionCallbacks: {
         onAreaHudUpdate: (info) => {
-          if (destroyed) return;
+          if (cancelled) return;
           livePlayerPosRef.current = info.playerPos;
           setHudHearts(info.hearts);
           setHintBanner(info.hintText);
@@ -711,7 +749,7 @@ export function FrostpeakRescueExpeditionScreen({
           const { nextState, clueRecorded } = inspectWorldObjectInState(cur, obj);
           setInspectTarget({ kind: 'world', object: obj, clueRecorded });
           if (clueRecorded) {
-            void persistState(
+            void callbacksRef.current.persistState(
               nextState,
               obj.clueEntry ? `Recorded "${obj.clueEntry.title}" in Journal.` : undefined
             );
@@ -739,33 +777,40 @@ export function FrostpeakRescueExpeditionScreen({
         onFinalEscapeTrigger: () => {
           void callbacksRef.current.handleFinalEscapeTrigger();
         },
-        onPickupCoinOrShard: () => {},
+        onPickupCoinOrShard: (pickupId) => {
+          void callbacksRef.current.handlePickupCoinOrShard(pickupId);
+        },
       },
     };
 
-    const mountScene = () => {
-      if (destroyed) return;
-      const scene = game.scene.add(
-        'FrostpeakRescueScene',
-        FrostpeakRescueScene,
-        true,
-        launchData
-      ) as FrostpeakRescueScene | null;
-      sceneRef.current = scene;
+    const startOrRestartScene = () => {
+      if (cancelled || gameRef.current !== game) return;
+      const existing = game.scene.getScene('FrostpeakRescueScene') as FrostpeakRescueScene | null;
+      if (existing) {
+        game.scene.start('FrostpeakRescueScene', launchData);
+        sceneRef.current = existing;
+      } else {
+        const added = game.scene.add(
+          'FrostpeakRescueScene',
+          FrostpeakRescueScene,
+          true,
+          launchData
+        ) as FrostpeakRescueScene | null;
+        sceneRef.current = added;
+      }
     };
 
-    if (game.scene?.isBooted) {
-      mountScene();
+    if (gameReadyRef.current || game.scene?.isBooted) {
+      startOrRestartScene();
     } else {
-      game.events.once(Phaser.Core.Events.READY, mountScene);
+      game.events.once(Phaser.Core.Events.READY, startOrRestartScene);
     }
 
     return () => {
-      destroyed = true;
-      sceneRef.current = null;
-      game.destroy(true);
+      cancelled = true;
+      game.events.off(Phaser.Core.Events.READY, startOrRestartScene);
     };
-  }, [activeArea, sceneBootKey, spawnSide, skin.id, persistState]);
+  }, [hasAttempts, activeArea, sceneBootKey, skin.id]);
 
   const setTouchKey = (key: keyof TouchInputState, active: boolean) => {
     touchInputRef.current[key] = active;

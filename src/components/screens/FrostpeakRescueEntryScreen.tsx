@@ -64,6 +64,36 @@ function formatCountdown(remainingMs: number): string {
   return `${days}d ${pad(hours)}h ${pad(mins)}m ${pad(secs)}s`;
 }
 
+const EventWindowCountdown = React.memo(function EventWindowCountdown({
+  event,
+  serverSkewMs,
+  onExpired,
+}: {
+  event: RescueEventStatus | null;
+  serverSkewMs: number;
+  onExpired: () => void;
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!event?.active) return;
+    const id = window.setInterval(() => {
+      const nextNow = Date.now();
+      setNowMs(nextNow);
+      if (event.endTimestamp - (nextNow + serverSkewMs) <= 0) {
+        onExpired();
+        window.clearInterval(id);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [event?.active, event?.endTimestamp, serverSkewMs, onExpired]);
+
+  if (!event) return <>Syncing...</>;
+  const remainingMs = Math.max(0, event.endTimestamp - (nowMs + serverSkewMs));
+  if (!event.active || remainingMs <= 0) return <>0d 00h 00m 00s</>;
+  return <>{formatCountdown(remainingMs)}</>;
+});
+
 export function FrostpeakRescueEntryScreen({
   profile,
   liveSuiBalance,
@@ -88,7 +118,7 @@ export function FrostpeakRescueEntryScreen({
   const [purchasing, setPurchasing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [windowExpired, setWindowExpired] = useState(false);
 
   // Compute server-clock skew offset so local clock tampering cannot extend the 5-day event
   const serverSkewMs = useMemo(() => {
@@ -97,15 +127,20 @@ export function FrostpeakRescueEntryScreen({
   }, [event]);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
+    if (!event) {
+      setWindowExpired(false);
+      return;
+    }
+    const initialRemaining = event.endTimestamp - (Date.now() + serverSkewMs);
+    setWindowExpired(!event.active || initialRemaining <= 0);
+  }, [event, serverSkewMs]);
+
+  const handleWindowExpired = React.useCallback(() => {
+    setWindowExpired(true);
   }, []);
 
-  const remainingMs = event
-    ? Math.max(0, event.endTimestamp - (nowMs + serverSkewMs))
-    : 0;
   const isGuest = profile.authProvider === 'guest';
-  const eventActive = Boolean(event?.active && remainingMs > 0);
+  const eventActive = Boolean(event?.active && !windowExpired);
   const attempts = rescueState?.rescueAttempts ?? 0;
   const canPurchaseEntry =
     !isGuest && eventActive && attempts === 0 && profile.coins >= RESCUE_ENTRY_COST_COINS;
@@ -196,7 +231,11 @@ export function FrostpeakRescueEntryScreen({
                     <span>Event Window</span>
                   </div>
                   <div className="font-mono-num font-black text-base text-white mt-0.5">
-                    {event ? (eventActive ? formatCountdown(remainingMs) : '0d 00h 00m 00s') : 'Syncing...'}
+                    <EventWindowCountdown
+                      event={event}
+                      serverSkewMs={serverSkewMs}
+                      onExpired={handleWindowExpired}
+                    />
                   </div>
                 </div>
 

@@ -2,7 +2,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import fs from 'fs';
 import path from 'path';
 import {
-  readSessionPlayerId,
+  readSessionToken,
   requireCsrfGuard,
   setSessionCookie,
   signSessionToken,
@@ -90,12 +90,30 @@ export function createRescueRouter(
   // Enforce Origin + X-Requested-With CSRF guard on all mutating endpoints
   router.use(requireCsrfGuard);
 
-  const requirePlayerId = (req: Request): string => {
-    const pid = readSessionPlayerId(req);
-    if (!pid) {
+  const resolveSession = async (req: Request) => {
+    const tok = readSessionToken(req);
+    if (!tok) return null;
+    return service.validateSessionToken(tok.playerId, tok.sessionVersion);
+  };
+
+  const requireAuthenticatedSession = async (req: Request) => {
+    const session = await resolveSession(req);
+    if (!session) {
       throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
     }
-    return pid;
+    return session;
+  };
+
+  const requireNonGuestSession = async (req: Request) => {
+    const session = await requireAuthenticatedSession(req);
+    if (session.player.authProvider === 'guest') {
+      throw createStorageError(
+        'Authentication is required before accessing Rescue Mode actions. Please sign in first.',
+        401,
+        'AUTH_REQUIRED'
+      );
+    }
+    return session;
   };
 
   /* ------------------------------------------------------------------ */
@@ -103,13 +121,14 @@ export function createRescueRouter(
   /* ------------------------------------------------------------------ */
   router.get('/session/me', async (req, res) => {
     try {
-      const pid = readSessionPlayerId(req);
-      const session = pid ? await service.getPlayerSession(pid) : null;
+      const session = await resolveSession(req);
       const event = session ? session.event : await service.getEventStatus();
       res.json({
         authenticated: Boolean(session),
         player: session ? session.player : null,
-        sessionToken: session ? signSessionToken(session.player.playerId) : undefined,
+        sessionToken: session
+          ? signSessionToken(session.player.playerId, session.sessionVersion)
+          : undefined,
         event,
         rewardConfig: service.getRewardConfig(),
         storage: service.getStorageMetadata(),
@@ -121,25 +140,27 @@ export function createRescueRouter(
 
   router.post('/session/guest', rateLimit('guest', 20, 60_000), async (req, res) => {
     try {
-      const existingPid = readSessionPlayerId(req);
-      if (existingPid) {
-        const existing = await service.getPlayerSession(existingPid);
-        if (existing) {
-          const sessionToken = setSessionCookie(req, res, existing.player.playerId);
-          res.json({
-            authenticated: true,
-            player: existing.player,
-            sessionToken,
-            event: existing.event,
-            rewardConfig: service.getRewardConfig(),
-            storage: service.getStorageMetadata(),
-          });
-          return;
-        }
+      const existing = await resolveSession(req);
+      if (existing) {
+        const sessionToken = setSessionCookie(
+          req,
+          res,
+          existing.player.playerId,
+          existing.sessionVersion
+        );
+        res.json({
+          authenticated: true,
+          player: existing.player,
+          sessionToken,
+          event: existing.event,
+          rewardConfig: service.getRewardConfig(),
+          storage: service.getStorageMetadata(),
+        });
+        return;
       }
 
       const created = await service.createGuestSession();
-      const sessionToken = setSessionCookie(req, res, created.player.playerId);
+      const sessionToken = setSessionCookie(req, res, created.player.playerId, 1);
       res.status(201).json({
         authenticated: true,
         player: created.player,
@@ -155,9 +176,13 @@ export function createRescueRouter(
 
   router.post('/session/disconnect-to-guest', rateLimit('disconnect', 20, 60_000), async (req, res) => {
     try {
-      // Creates a fresh server Guest session rather than letting a user drop to an arbitrary record
+      // Revoke the outgoing session's HMAC tokens before issuing a fresh Guest session
+      const outgoing = await resolveSession(req);
+      if (outgoing) {
+        await service.bumpSessionVersion(outgoing.player.playerId);
+      }
       const created = await service.createGuestSession();
-      const sessionToken = setSessionCookie(req, res, created.player.playerId);
+      const sessionToken = setSessionCookie(req, res, created.player.playerId, 1);
       res.status(201).json({
         authenticated: true,
         player: created.player,
@@ -173,9 +198,9 @@ export function createRescueRouter(
 
   router.post('/session/profile', rateLimit('profile', 30, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
+      const session = await requireAuthenticatedSession(req);
       const body = req.body as Record<string, unknown>;
-      const updated = await service.updateProfileMeta(pid, String(body?.name ?? ''));
+      const updated = await service.updateProfileMeta(session.player.playerId, String(body?.name ?? ''));
       res.json({
         authenticated: true,
         player: updated.player,
@@ -188,13 +213,12 @@ export function createRescueRouter(
 
   router.post('/session/wallet/challenge', rateLimit('wchallenge', 30, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
-      const session = await service.getPlayerSession(pid);
-      if (!session) {
-        throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
-      }
+      const session = await requireAuthenticatedSession(req);
       const body = req.body as Record<string, unknown>;
-      const challenge = await service.createWalletChallenge(String(body?.address ?? ''), pid);
+      const challenge = await service.createWalletChallenge(
+        String(body?.address ?? ''),
+        session.player.playerId
+      );
       res.json(challenge);
     } catch (err) {
       sendServiceError(res, err);
@@ -204,7 +228,8 @@ export function createRescueRouter(
   router.post('/session/wallet/verify', rateLimit('wverify', 20, 60_000), async (req, res) => {
     try {
       const body = req.body as Record<string, unknown>;
-      const currentPlayerId = requirePlayerId(req);
+      const currentSession = await requireAuthenticatedSession(req);
+      const currentPlayerId = currentSession.player.playerId;
       const result = await service.verifyWalletSignatureAndBind({
         challengeId: String(body?.challengeId ?? ''),
         address: String(body?.address ?? ''),
@@ -236,7 +261,8 @@ export function createRescueRouter(
         return;
       }
 
-      const sessionToken = setSessionCookie(req, res, result.player.playerId);
+      const nextVersion = await service.getSessionVersion(result.player.playerId);
+      const sessionToken = setSessionCookie(req, res, result.player.playerId, nextVersion);
       res.json({
         authenticated: true,
         upgradedGuest: result.upgradedGuest,
@@ -254,7 +280,8 @@ export function createRescueRouter(
 
   router.post('/session/wallet/confirm-switch', rateLimit('wswitch', 15, 60_000), async (req, res) => {
     try {
-      const currentPlayerId = requirePlayerId(req);
+      const currentSession = await requireAuthenticatedSession(req);
+      const currentPlayerId = currentSession.player.playerId;
       const body = req.body as Record<string, unknown>;
       const switchToken = typeof body?.switchToken === 'string' ? body.switchToken.trim() : '';
       const payload = verifyWalletSwitchToken(switchToken);
@@ -267,7 +294,9 @@ export function createRescueRouter(
       }
 
       const switched = await service.confirmWalletSwitch(payload.walletPlayerId);
-      const sessionToken = setSessionCookie(req, res, switched.player.playerId);
+      await service.bumpSessionVersion(currentPlayerId);
+      const nextVersion = await service.getSessionVersion(switched.player.playerId);
+      const sessionToken = setSessionCookie(req, res, switched.player.playerId, nextVersion);
       res.json({
         authenticated: true,
         upgradedGuest: false,
@@ -288,11 +317,8 @@ export function createRescueRouter(
   /* ------------------------------------------------------------------ */
   router.post('/economy/story-start', rateLimit('story_start', 30, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
-      const session = await service.getPlayerSession(pid);
-      if (!session) {
-        throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
-      }
+      const session = await requireAuthenticatedSession(req);
+      const pid = session.player.playerId;
       const body = (req.body || {}) as Record<string, unknown>;
       const levelId = String(body?.levelId ?? '');
       const mode = body?.mode;
@@ -308,11 +334,8 @@ export function createRescueRouter(
 
   router.post('/economy/story-complete', rateLimit('story', 30, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
-      const session = await service.getPlayerSession(pid);
-      if (!session) {
-        throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
-      }
+      const session = await requireAuthenticatedSession(req);
+      const pid = session.player.playerId;
 
       const body = (req.body || {}) as Record<string, unknown>;
       const payload = {
@@ -359,7 +382,8 @@ export function createRescueRouter(
 
   router.post('/economy/claim-pending-rewards', rateLimit('claim_pending', 20, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
+      const session = await requireAuthenticatedSession(req);
+      const pid = session.player.playerId;
       const body = (req.body || {}) as Record<string, unknown>;
       const idempotencyKey =
         typeof body?.idempotencyKey === 'string' && body.idempotencyKey.trim()
@@ -374,8 +398,8 @@ export function createRescueRouter(
 
   router.post('/economy/daily-claim', rateLimit('daily', 15, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
-      const outcome = await service.claimDailyReward(pid);
+      const session = await requireAuthenticatedSession(req);
+      const outcome = await service.claimDailyReward(session.player.playerId);
       res.json(outcome);
     } catch (err) {
       sendServiceError(res, err);
@@ -384,9 +408,9 @@ export function createRescueRouter(
 
   router.post('/economy/cosmetic-unlock', rateLimit('cosmetic', 30, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
+      const session = await requireAuthenticatedSession(req);
       const body = req.body as Record<string, unknown>;
-      const outcome = await service.unlockCosmetic(pid, String(body?.cosmeticId ?? ''));
+      const outcome = await service.unlockCosmetic(session.player.playerId, String(body?.cosmeticId ?? ''));
       res.json(outcome);
     } catch (err) {
       sendServiceError(res, err);
@@ -414,8 +438,7 @@ export function createRescueRouter(
 
   router.get('/rescue/status', async (req, res) => {
     try {
-      const pid = readSessionPlayerId(req);
-      const session = pid ? await service.getPlayerSession(pid) : null;
+      const session = await resolveSession(req);
       const event = session ? session.event : await service.getEventStatus();
       res.json({
         authenticated: Boolean(session),
@@ -432,20 +455,12 @@ export function createRescueRouter(
 
   router.post('/rescue/enter', rateLimit('enter', 15, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
-      const session = await service.getPlayerSession(pid);
-      if (!session) {
-        throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
-      }
-      if (session.player.authProvider === 'guest') {
-        throw createStorageError(
-          'Authentication is required before purchasing Rescue Mode entry. Please sign in first.',
-          401,
-          'AUTH_REQUIRED'
-        );
-      }
+      const session = await requireNonGuestSession(req);
       const body = req.body as Record<string, unknown>;
-      const result = await service.purchaseRescueEntry(pid, String(body?.idempotencyKey ?? ''));
+      const result = await service.purchaseRescueEntry(
+        session.player.playerId,
+        String(body?.idempotencyKey ?? '')
+      );
       res.json(result);
     } catch (err) {
       sendServiceError(res, err);
@@ -454,10 +469,10 @@ export function createRescueRouter(
 
   router.post('/rescue/run/start', rateLimit('runstart', 30, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
+      const session = await requireNonGuestSession(req);
       const body = req.body as Record<string, unknown>;
       const result = await service.startRescueRun(
-        pid,
+        session.player.playerId,
         String(body?.area ?? '') as Parameters<RescueService['startRescueRun']>[1]
       );
       res.json(result);
@@ -468,10 +483,10 @@ export function createRescueRouter(
 
   router.post('/rescue/run/heart', rateLimit('runheart', 60, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
+      const session = await requireNonGuestSession(req);
       const body = req.body as Record<string, unknown>;
       const result = await service.recordHeartLoss(
-        pid,
+        session.player.playerId,
         String(body?.runId ?? ''),
         Number(body?.fromHearts),
         Number(body?.toHearts)
@@ -484,7 +499,7 @@ export function createRescueRouter(
 
   router.post('/rescue/run/fail', rateLimit('runfail', 30, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
+      const session = await requireNonGuestSession(req);
       const body = req.body as Record<string, unknown>;
       const rawPrior = body?.priorHeartTransition as Record<string, unknown> | undefined;
       const priorHeartTransition =
@@ -499,7 +514,7 @@ export function createRescueRouter(
           : undefined;
 
       const result = await service.confirmMissionFailure(
-        pid,
+        session.player.playerId,
         String(body?.runId ?? ''),
         String(body?.idempotencyKey ?? ''),
         priorHeartTransition
@@ -512,9 +527,13 @@ export function createRescueRouter(
 
   router.put('/rescue/state', rateLimit('state', 60, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
+      const session = await requireNonGuestSession(req);
       const body = (req.body || {}) as Record<string, unknown>;
-      const result = await service.saveExpeditionState(pid, body as Parameters<RescueService['saveExpeditionState']>[1]);
+      const result = await service.saveExpeditionState(
+        session.player.playerId,
+        body as Parameters<RescueService['saveExpeditionState']>[1],
+        { requireAuth: true, requireEntry: true }
+      );
       res.json(result);
     } catch (err) {
       sendServiceError(res, err);
@@ -523,10 +542,10 @@ export function createRescueRouter(
 
   router.post('/rescue/reward/claim', rateLimit('reward', 20, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
+      const session = await requireNonGuestSession(req);
       const body = req.body as Record<string, unknown>;
       const result = await service.claimRescueReward(
-        pid,
+        session.player.playerId,
         String(body?.rewardKey ?? ''),
         String(body?.idempotencyKey ?? '')
       );
@@ -550,11 +569,8 @@ export function createRescueRouter(
 
   router.post('/leaderboard', rateLimit('leaderboard', 20, 60_000), async (req, res) => {
     try {
-      const pid = requirePlayerId(req);
-      const session = await service.getPlayerSession(pid);
-      if (!session) {
-        throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
-      }
+      const session = await requireAuthenticatedSession(req);
+      const pid = session.player.playerId;
 
       const body = (req.body || {}) as Record<string, unknown>;
       const mode = body?.mode;

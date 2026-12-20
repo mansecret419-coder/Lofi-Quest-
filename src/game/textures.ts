@@ -21,6 +21,9 @@ function drawRoundedRect(
   ctx.roundRect(x, y, w, h, r);
 }
 
+const MAX_LOFI_SHEET_CACHE = 16;
+const lofiSheetCanvasCache = new Map<string, HTMLCanvasElement>();
+
 function makeCanvasTexture(
   scene: Phaser.Scene,
   key: string,
@@ -29,7 +32,7 @@ function makeCanvasTexture(
   draw: (ctx: CanvasRenderingContext2D) => void
 ) {
   if (scene.textures.exists(key)) {
-    scene.textures.remove(key);
+    return scene.textures.get(key);
   }
   const tex = scene.textures.createCanvas(key, width, height);
   if (!tex) return null;
@@ -40,47 +43,96 @@ function makeCanvasTexture(
   return tex;
 }
 
-export function generateGameTextures(scene: Phaser.Scene, cosmetic: PlayerCosmetic) {
-  // Build unified official tall Lofi spritesheet (4x4 grid of 200x200 frames) with scarf-only cosmetic recoloring
+export function generateGameTextures(scene: Phaser.Scene, cosmetic: PlayerCosmetic): boolean {
+  // Build unified official tall Lofi spritesheet (4x4 grid of 200x200 frames) with cached scarf recoloring
+  const scarfKey = cosmetic.scarfColor.toLowerCase();
   const sheetWidth = LOFI_SHEET_COLS * LOFI_FRAME_SIZE;
   const sheetHeight = LOFI_SHEET_ROWS * LOFI_FRAME_SIZE;
-  const scratchCanvas = document.createElement('canvas');
-  scratchCanvas.width = LOFI_FRAME_SIZE;
-  scratchCanvas.height = LOFI_FRAME_SIZE;
-  const scratchCtx = scratchCanvas.getContext('2d');
+  let sheetChanged = false;
 
-  if (scene.textures.exists(LOFI_SPRITESHEET_KEY)) {
-    scene.textures.remove(LOFI_SPRITESHEET_KEY);
-  }
-  const sheetTex = scene.textures.createCanvas(LOFI_SPRITESHEET_KEY, sheetWidth, sheetHeight);
-  if (sheetTex) {
-    const sheetCtx = sheetTex.getContext();
-    sheetCtx.clearRect(0, 0, sheetWidth, sheetHeight);
+  const alreadyMatchingSheet =
+    scene.textures.exists(LOFI_SPRITESHEET_KEY) &&
+    scene.registry.get('lofiSheetScarf') === scarfKey;
 
-    for (const frame of LOFI_GAMEPLAY_FRAMES) {
-      const col = frame.frameIndex % LOFI_SHEET_COLS;
-      const row = Math.floor(frame.frameIndex / LOFI_SHEET_COLS);
-      const cellX = col * LOFI_FRAME_SIZE;
-      const cellY = row * LOFI_FRAME_SIZE;
+  if (!alreadyMatchingSheet) {
+    let cachedCanvas = lofiSheetCanvasCache.get(scarfKey);
+    if (!cachedCanvas) {
+      const built = document.createElement('canvas');
+      built.width = sheetWidth;
+      built.height = sheetHeight;
+      const builtCtx = built.getContext('2d');
 
-      if (scene.textures.exists(frame.rawKey)) {
-        const sourceImg = scene.textures.get(frame.rawKey).getSourceImage() as
-          | HTMLImageElement
-          | HTMLCanvasElement
-          | undefined;
-        if (sourceImg && scratchCtx) {
-          scratchCtx.clearRect(0, 0, LOFI_FRAME_SIZE, LOFI_FRAME_SIZE);
-          drawRecoloredLofiToCanvas(sourceImg, scratchCtx, cosmetic.scarfColor);
-          sheetCtx.drawImage(scratchCanvas, cellX, cellY, LOFI_FRAME_SIZE, LOFI_FRAME_SIZE);
-        } else if (sourceImg) {
-          sheetCtx.drawImage(sourceImg, cellX, cellY, LOFI_FRAME_SIZE, LOFI_FRAME_SIZE);
+      const scratchCanvas = document.createElement('canvas');
+      scratchCanvas.width = LOFI_FRAME_SIZE;
+      scratchCanvas.height = LOFI_FRAME_SIZE;
+      const scratchCtx = scratchCanvas.getContext('2d');
+
+      let allFramesPresent = true;
+      if (builtCtx) {
+        for (const frame of LOFI_GAMEPLAY_FRAMES) {
+          const col = frame.frameIndex % LOFI_SHEET_COLS;
+          const row = Math.floor(frame.frameIndex / LOFI_SHEET_COLS);
+          const cellX = col * LOFI_FRAME_SIZE;
+          const cellY = row * LOFI_FRAME_SIZE;
+
+          if (scene.textures.exists(frame.rawKey)) {
+            const sourceImg = scene.textures.get(frame.rawKey).getSourceImage() as
+              | HTMLImageElement
+              | HTMLCanvasElement
+              | undefined;
+            if (sourceImg && scratchCtx) {
+              scratchCtx.clearRect(0, 0, LOFI_FRAME_SIZE, LOFI_FRAME_SIZE);
+              drawRecoloredLofiToCanvas(sourceImg, scratchCtx, cosmetic.scarfColor);
+              builtCtx.drawImage(scratchCanvas, cellX, cellY, LOFI_FRAME_SIZE, LOFI_FRAME_SIZE);
+            } else if (sourceImg) {
+              builtCtx.drawImage(sourceImg, cellX, cellY, LOFI_FRAME_SIZE, LOFI_FRAME_SIZE);
+            } else {
+              allFramesPresent = false;
+            }
+          } else {
+            allFramesPresent = false;
+          }
         }
       }
 
-      sheetTex.add(frame.frameIndex, 0, cellX, cellY, LOFI_FRAME_SIZE, LOFI_FRAME_SIZE);
+      if (allFramesPresent) {
+        if (lofiSheetCanvasCache.size >= MAX_LOFI_SHEET_CACHE) {
+          const oldestKey = lofiSheetCanvasCache.keys().next().value;
+          if (oldestKey !== undefined) {
+            lofiSheetCanvasCache.delete(oldestKey);
+          }
+        }
+        lofiSheetCanvasCache.set(scarfKey, built);
+      }
+      cachedCanvas = built;
     }
 
-    sheetTex.refresh();
+    if (scene.textures.exists(LOFI_SPRITESHEET_KEY)) {
+      scene.textures.remove(LOFI_SPRITESHEET_KEY);
+    }
+    const sheetTex = scene.textures.createCanvas(LOFI_SPRITESHEET_KEY, sheetWidth, sheetHeight);
+    if (sheetTex) {
+      const sheetCtx = sheetTex.getContext();
+      sheetCtx.clearRect(0, 0, sheetWidth, sheetHeight);
+      sheetCtx.drawImage(cachedCanvas, 0, 0, sheetWidth, sheetHeight);
+
+      for (const frame of LOFI_GAMEPLAY_FRAMES) {
+        const col = frame.frameIndex % LOFI_SHEET_COLS;
+        const row = Math.floor(frame.frameIndex / LOFI_SHEET_COLS);
+        sheetTex.add(
+          frame.frameIndex,
+          0,
+          col * LOFI_FRAME_SIZE,
+          row * LOFI_FRAME_SIZE,
+          LOFI_FRAME_SIZE,
+          LOFI_FRAME_SIZE
+        );
+      }
+
+      sheetTex.refresh();
+      scene.registry.set('lofiSheetScarf', scarfKey);
+      sheetChanged = true;
+    }
   }
 
   // Daytime snowy stone tile (64x64)
@@ -474,4 +526,6 @@ export function generateGameTextures(scene: Phaser.Scene, cosmetic: PlayerCosmet
     ctx.arc(4, 4, 3.2, 0, Math.PI * 2);
     ctx.fill();
   });
+
+  return sheetChanged;
 }

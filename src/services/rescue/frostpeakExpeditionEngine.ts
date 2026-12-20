@@ -49,6 +49,19 @@ function withExpeditionMeta(
   };
 }
 
+export function recordExpeditionPickup(
+  state: RescueExpeditionState,
+  pickupId: string
+): RescueExpeditionState {
+  if (!pickupId) return state;
+  const meta = readExpeditionMeta(state);
+  if (meta.collectedPickups.includes(pickupId)) return state;
+  return withExpeditionMeta(state, {
+    ...meta,
+    collectedPickups: [...meta.collectedPickups, pickupId],
+  });
+}
+
 export function isSnareResolved(state: RescueExpeditionState, snareId: string): boolean {
   return readExpeditionMeta(state).resolvedSnares.includes(snareId);
 }

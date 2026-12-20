@@ -4,7 +4,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { assertSessionConfig } from './server/rescue/auth.ts';
+import { assertSessionConfig, readSessionToken, requireCsrfGuard } from './server/rescue/auth.ts';
 import { FileRescueStorageRepository } from './server/rescue/fileRepository.ts';
 import { RescueService } from './server/rescue/rescueService.ts';
 import { createRescueRouter } from './server/rescue/routes.ts';
@@ -104,18 +104,11 @@ function getConfigStatus() {
   };
 }
 
-function sanitizeName(value: unknown): string {
-  if (typeof value !== 'string') return 'LofiExplorer';
-  const cleaned = value.replace(/[^a-zA-Z0-9 _-]/g, '').trim().slice(0, 20);
-  return cleaned || 'LofiExplorer';
-}
-
 async function startServer() {
   assertSessionConfig();
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
   app.use(express.json({ limit: '64kb' }));
 
   const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim();
@@ -123,12 +116,16 @@ async function startServer() {
     if (allowedOrigin && req.headers.origin === allowedOrigin) {
       res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
       res.setHeader('Vary', 'Origin');
     }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
     next();
   });
 
@@ -145,13 +142,34 @@ async function startServer() {
     res.json(getConfigStatus());
   });
 
-  app.post('/api/sponsor', (req, res) => {
+  app.post('/api/sponsor', requireCsrfGuard, async (req, res) => {
     const clientIp = req.ip || 'unknown';
     if (isRateLimited(`sponsor:${clientIp}`, 10, 60_000)) {
       res.status(429).json({
         configured: true,
         sponsored: false,
         reason: 'Sponsor rate limit exceeded. Please try again shortly.',
+      });
+      return;
+    }
+
+    const tok = readSessionToken(req);
+    const session = tok
+      ? await rescueService.validateSessionToken(tok.playerId, tok.sessionVersion)
+      : null;
+    if (!session) {
+      res.status(401).json({
+        configured: true,
+        sponsored: false,
+        reason: 'Active authenticated session is required for gas sponsorship.',
+      });
+      return;
+    }
+    if (session.player.authProvider === 'guest') {
+      res.status(401).json({
+        configured: true,
+        sponsored: false,
+        reason: 'Sign in with a Sui Wallet or zkLogin account before requesting gas sponsorship.',
       });
       return;
     }

@@ -21,7 +21,7 @@ interface ModeSelectScreenProps {
   onOpenFrostpeakRescue: () => void;
   onBackToLobby: () => void;
   onOpenIslandSelect: () => void;
-  onOpenCommunityHub: () => void;
+  onOpenCommunityHub?: () => void;
   onOpenLeaderboard: () => void;
   onOpenRewards: () => void;
   onOpenMarketplace: () => void;
@@ -244,17 +244,19 @@ export function ModeSelectScreen({
             <Gift className="w-4 h-4 text-emerald-300" />
             REWARDS
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.click();
-              onOpenCommunityHub();
-            }}
-            className="px-3.5 py-2 rounded-xl bg-[#0b1d3a]/90 border-2 border-amber-300/60 hover:border-cyan-300 text-white font-extrabold text-xs flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Users className="w-4 h-4 text-amber-300" />
-            <span>COMMUNITY HUB</span>
-          </button>
+          {onOpenCommunityHub && (
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.click();
+                onOpenCommunityHub();
+              }}
+              className="px-3.5 py-2 rounded-xl bg-[#0b1d3a]/90 border-2 border-amber-300/60 hover:border-cyan-300 text-white font-extrabold text-xs flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Users className="w-4 h-4 text-amber-300" />
+              <span>COMMUNITY HUB</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

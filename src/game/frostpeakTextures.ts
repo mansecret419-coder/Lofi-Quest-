@@ -8,7 +8,7 @@ function makeTex(
   draw: (ctx: CanvasRenderingContext2D) => void
 ) {
   if (scene.textures.exists(key)) {
-    scene.textures.remove(key);
+    return;
   }
   const tex = scene.textures.createCanvas(key, width, height);
   if (!tex) return;

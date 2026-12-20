@@ -136,10 +136,11 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     }
   }
 
-  private registerLofiAnimations() {
+  private registerLofiAnimations(forceRebuild = false) {
     if (!this.textures.exists(LOFI_SPRITESHEET_KEY)) return;
     for (const spec of LOFI_ANIMATIONS) {
       if (this.anims.exists(spec.key)) {
+        if (!forceRebuild) continue;
         this.anims.remove(spec.key);
       }
       const frames = this.anims.generateFrameNumbers(LOFI_SPRITESHEET_KEY, {
@@ -202,8 +203,9 @@ export abstract class BasePlatformScene extends Phaser.Scene {
   }
 
   protected setupCommonWorld(backdropKey: string, tileKey: string) {
-    generateGameTextures(this, this.launchData?.cosmetic || COSMETIC_CATALOG[0]);
-    this.registerLofiAnimations();
+    this.anims.resumeAll();
+    const sheetChanged = generateGameTextures(this, this.launchData?.cosmetic || COSMETIC_CATALOG[0]);
+    this.registerLofiAnimations(sheetChanged);
 
     this.physics.world.setBounds(0, 0, this.worldWidth, this.worldHeight + 160);
     this.cameras.main.setBounds(0, 0, this.worldWidth, this.worldHeight);
@@ -271,6 +273,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     this.physics.add.collider(this.slimesGroup, this.groundGroup);
     this.physics.add.overlap(this.player, this.coinsGroup, (_p, coin) => {
       const c = coin as Phaser.Physics.Arcade.Sprite;
+      this.onCoinCollected(c);
       c.destroy();
       this.coinsCollected += 15;
       soundFx.coin();
@@ -278,6 +281,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     });
     this.physics.add.overlap(this.player, this.shardsGroup, (_p, shard) => {
       const s = shard as Phaser.Physics.Arcade.Sprite;
+      this.onShardCollected(s);
       s.destroy();
       this.shardsCollected += 1;
       this.coinsCollected += 25;
@@ -304,6 +308,9 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     return this.currentHorizontalInputDir;
   }
 
+  protected onCoinCollected(_coin: Phaser.Physics.Arcade.Sprite): void {}
+  protected onShardCollected(_shard: Phaser.Physics.Arcade.Sprite): void {}
+
   protected abstract buildLevel(tileKey: string): void;
   protected abstract onInteractPressed(time: number): void;
   protected abstract updateSceneSpecific(time: number, delta: number): void;
@@ -315,9 +322,16 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     }
   }
 
-  protected spawnCoinArc(startX: number, y: number, count: number, spacing = 46) {
+  protected spawnCoinArc(
+    startX: number,
+    y: number,
+    count: number,
+    spacing = 46
+  ): Phaser.Physics.Arcade.Sprite[] {
+    const coins: Phaser.Physics.Arcade.Sprite[] = [];
     for (let i = 0; i < count; i++) {
       const coin = this.coinsGroup.create(startX + i * spacing, y, 'coin') as Phaser.Physics.Arcade.Sprite;
+      coins.push(coin);
       this.tweens.add({
         targets: coin,
         y: y - 7,
@@ -327,6 +341,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
         ease: 'Sine.easeInOut',
       });
     }
+    return coins;
   }
 
   protected spawnSlime(x: number, y: number, minX: number, maxX: number, speed = 85) {
@@ -711,7 +726,10 @@ export abstract class BasePlatformScene extends Phaser.Scene {
           soundFx.enemy();
         }
       }
-      slime.setTexture(Math.floor(time / 240) % 2 === 0 ? 'slime-0' : 'slime-1');
+      const desiredTex = Math.floor(time / 240) % 2 === 0 ? 'slime-0' : 'slime-1';
+      if (slime.texture.key !== desiredTex) {
+        slime.setTexture(desiredTex);
+      }
     }
 
     // Fall into abyss check
@@ -726,8 +744,8 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     }
   }
 
-  protected pushHud(force: boolean) {
-    if (!force && this.time.now - this.lastHudPushAt < 200) return;
+  protected pushHud(force: boolean): boolean {
+    if (!force && this.time.now - this.lastHudPushAt < 200) return false;
     this.lastHudPushAt = this.time.now;
     const elapsedSec = Math.max(
       0,
@@ -746,6 +764,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
       elapsedSec,
       paused: this.isPaused,
     });
+    return true;
   }
 }
 

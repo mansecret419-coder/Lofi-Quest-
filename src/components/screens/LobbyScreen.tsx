@@ -33,7 +33,7 @@ interface LobbyScreenProps {
   onRename: (name: string) => void;
   onStartAdventure: () => void;
   onOpenWorldMap: () => void;
-  onOpenCommunityHub: () => void;
+  onOpenCommunityHub?: () => void;
   onOpenMarketplace: () => void;
   onOpenInventory: () => void;
   onOpenLeaderboard: () => void;
@@ -118,17 +118,19 @@ export function LobbyScreen({
             <span>WORLD MAP</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.click();
-              onOpenCommunityHub();
-            }}
-            className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-amber-300/70 shadow-md transition-colors whitespace-nowrap"
-          >
-            <Users className="w-3.5 h-3.5 md:w-4 md:h-4 text-amber-300 shrink-0" />
-            <span>COMMUNITY HUB</span>
-          </button>
+          {onOpenCommunityHub && (
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.click();
+                onOpenCommunityHub();
+              }}
+              className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-amber-300/70 shadow-md transition-colors whitespace-nowrap"
+            >
+              <Users className="w-3.5 h-3.5 md:w-4 md:h-4 text-amber-300 shrink-0" />
+              <span>COMMUNITY HUB</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -253,17 +255,19 @@ export function LobbyScreen({
             <span className="truncate">WORLD MAP</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.click();
-              onOpenCommunityHub();
-            }}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-cyan-500/20 text-white font-extrabold text-xs border-2 border-amber-300/75"
-          >
-            <Users className="w-4 h-4 text-amber-300 shrink-0" />
-            <span className="truncate">COMMUNITY</span>
-          </button>
+          {onOpenCommunityHub && (
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.click();
+                onOpenCommunityHub();
+              }}
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-cyan-500/20 text-white font-extrabold text-xs border-2 border-amber-300/75"
+            >
+              <Users className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="truncate">COMMUNITY</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -451,18 +455,20 @@ export function LobbyScreen({
         </div>
 
         {/* Bottom-Right Community Hub Entry */}
-        <button
-          type="button"
-          onClick={() => {
-            soundFx.click();
-            onOpenCommunityHub();
-          }}
-          className="hidden sm:flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl bg-[#0b1d3a]/92 border-2 border-amber-300/55 hover:border-cyan-300 text-xs font-extrabold text-sky-100 shadow-md transition-colors whitespace-nowrap"
-        >
-          <Users className="w-4 h-4 text-amber-300" />
-          <span>Lofi&apos;s Community Hub</span>
-          <ChevronRight className="w-4 h-4 text-sky-300" />
-        </button>
+        {onOpenCommunityHub && (
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.click();
+              onOpenCommunityHub();
+            }}
+            className="hidden sm:flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl bg-[#0b1d3a]/92 border-2 border-amber-300/55 hover:border-cyan-300 text-xs font-extrabold text-sky-100 shadow-md transition-colors whitespace-nowrap"
+          >
+            <Users className="w-4 h-4 text-amber-300" />
+            <span>Lofi&apos;s Community Hub</span>
+            <ChevronRight className="w-4 h-4 text-sky-300" />
+          </button>
+        )}
       </div>
     </div>
   );

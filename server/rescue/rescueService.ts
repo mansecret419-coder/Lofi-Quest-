@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { verifyPersonalMessageSignature } from '@mysten/sui/verify';
 import { COSMETIC_CATALOG } from '../../src/data/cosmetics';
-import { REQUIRED_RESCUED_NPC_IDS } from '../../src/data/frostpeakExpedition';
+import { EXPEDITION_AREAS, REQUIRED_RESCUED_NPC_IDS } from '../../src/data/frostpeakExpedition';
 import { ALL_LEVELS, getLevelById } from '../../src/data/levels';
 import { AuthProviderType, InventoryItem } from '../../src/types/game';
 import {
@@ -303,6 +303,7 @@ export function createInitialPlayerRecord(
     },
     createdAt: nowIso,
     updatedAt: nowIso,
+    sessionVersion: 1,
     processedIdempotencyKeys: [],
     ledgerHistory: [],
     idempotentOutcomes: {},
@@ -444,6 +445,50 @@ export class RescueService {
     }
 
     return { player: toPlayerSnapshot(existing), event };
+  }
+
+  async getSessionVersion(playerId: string): Promise<number> {
+    const existing = await this.repo.getPlayerRecord(playerId);
+    return existing?.sessionVersion ?? 1;
+  }
+
+  async bumpSessionVersion(playerId: string): Promise<number> {
+    const existing = await this.repo.getPlayerRecord(playerId);
+    if (!existing) return 1;
+    return this.repo.mutatePlayerAtomic<number>(playerId, (cur) => {
+      const nextVersion = (cur.sessionVersion ?? 1) + 1;
+      return {
+        next: {
+          ...cur,
+          sessionVersion: nextVersion,
+          updatedAt: new Date().toISOString(),
+        },
+        result: nextVersion,
+      };
+    });
+  }
+
+  async validateSessionToken(
+    playerId: string,
+    tokenVersion: number
+  ): Promise<{ player: PlayerServerSnapshot; event: RescueEventStatus; sessionVersion: number } | null> {
+    const event = await this.getEventStatus();
+    const existing = await this.repo.getPlayerRecord(playerId);
+    if (!existing) return null;
+    const currentVersion = existing.sessionVersion ?? 1;
+    if (tokenVersion !== currentVersion) {
+      return null;
+    }
+
+    if (!event.active && (existing.rescue.rescueAttempts > 0 || existing.rescue.activeRun !== null)) {
+      const updated = await this.repo.mutatePlayerAtomic(playerId, (cur) => {
+        const next = this.expireAttemptsOnClose(cur, event);
+        return { next, result: next };
+      });
+      return { player: toPlayerSnapshot(updated), event, sessionVersion: updated.sessionVersion ?? 1 };
+    }
+
+    return { player: toPlayerSnapshot(existing), event, sessionVersion: currentVersion };
   }
 
   async updateProfileMeta(
@@ -1883,7 +1928,8 @@ export class RescueService {
 
   async saveExpeditionState(
     playerId: string,
-    patch: RescueStatePatch
+    patch: RescueStatePatch,
+    options: { requireAuth?: boolean; requireEntry?: boolean } = {}
   ): Promise<{ player: PlayerServerSnapshot; event: RescueEventStatus }> {
     const event = await this.getEventStatus();
     if (!event.active) {
@@ -1902,6 +1948,25 @@ export class RescueService {
 
     return this.repo.mutatePlayerAtomic(playerId, (rawCur) => {
       const cur = this.expireAttemptsOnClose(rawCur, event);
+
+      if (options.requireAuth && cur.authProvider === 'guest') {
+        throw createStorageError(
+          'Authentication is required to save Rescue Mode expedition progress.',
+          401,
+          'AUTH_REQUIRED'
+        );
+      }
+      if (
+        options.requireEntry &&
+        cur.rescue.entryPurchaseCount <= 0 &&
+        cur.rescue.rescueAttempts <= 0
+      ) {
+        throw createStorageError(
+          'Rescue Mode entry must be purchased before saving expedition progress.',
+          403,
+          'RESCUE_ENTRY_REQUIRED'
+        );
+      }
 
       const sanitizedBackpack: RescueBackpackSlot[] =
         patch.backpack !== undefined
@@ -1979,58 +2044,6 @@ export class RescueService {
         return Array.from(deduped.values());
       })();
 
-      const nextCurrentArea =
-        patch.currentArea && RESCUE_AREA_ORDER.includes(patch.currentArea)
-          ? patch.currentArea
-          : cur.rescue.currentArea;
-
-      // Confirmed shelter arrivals are monotonic; awaitingShelterNpcIds tracks only transient un-sheltered villagers.
-      const nextShelter = Array.isArray(patch.shelterArrivedNpcIds)
-        ? Array.from(
-            new Set([
-              ...(cur.rescue.shelterArrivedNpcIds || []),
-              ...patch.shelterArrivedNpcIds.map((s) => String(s).slice(0, 48)),
-            ])
-          )
-        : cur.rescue.shelterArrivedNpcIds || [];
-      const shelterSet = new Set(nextShelter);
-
-      const nextAwaiting = Array.isArray(patch.awaitingShelterNpcIds)
-        ? Array.from(
-            new Set(
-              patch.awaitingShelterNpcIds
-                .map((s) => String(s).slice(0, 48))
-                .filter((id) => id.length > 0 && !shelterSet.has(id))
-            )
-          )
-        : (cur.rescue.awaitingShelterNpcIds || []).filter((id) => !shelterSet.has(id));
-
-      // Completed & unlocked areas are monotonic so cleared missions are never lost.
-      const nextCompletedSet = new Set<RescueAreaId>(cur.rescue.completedAreas);
-      if (Array.isArray(patch.completedAreas)) {
-        for (const area of patch.completedAreas) {
-          if (
-            area === 'final_escape' &&
-            !cur.rescue.completedAreas.includes('final_escape') &&
-            !REQUIRED_RESCUED_NPC_IDS.every((npcId) => shelterSet.has(npcId))
-          ) {
-            throw createStorageError(
-              'All required villagers must reach confirmed shelter before completing Final Escape.',
-              400,
-              'FINAL_ESCAPE_REQUIREMENTS_UNMET'
-            );
-          }
-          if (RESCUE_AREA_ORDER.includes(area)) nextCompletedSet.add(area);
-        }
-      }
-
-      const nextUnlockedSet = new Set<RescueAreaId>(cur.rescue.unlockedAreas);
-      if (Array.isArray(patch.unlockedAreas)) {
-        for (const area of patch.unlockedAreas) {
-          if (RESCUE_AREA_ORDER.includes(area)) nextUnlockedSet.add(area);
-        }
-      }
-
       const nextPuzzles: Record<string, Record<string, unknown>> = (() => {
         if (!patch.puzzleStates || typeof patch.puzzleStates !== 'object' || Array.isArray(patch.puzzleStates)) {
           return cur.rescue.puzzleStates;
@@ -2077,6 +2090,100 @@ export class RescueService {
         }
         return merged;
       })();
+
+      const resolvedObstacles = new Set<string>(
+        Array.isArray((nextPuzzles._obstacles as Record<string, unknown> | undefined)?.resolvedIds)
+          ? ((nextPuzzles._obstacles as Record<string, unknown>).resolvedIds as unknown[]).filter(
+              (x): x is string => typeof x === 'string'
+            )
+          : []
+      );
+      const resolvedSnares = new Set<string>(
+        Array.isArray((nextPuzzles._expedition as Record<string, unknown> | undefined)?.resolvedSnares)
+          ? ((nextPuzzles._expedition as Record<string, unknown>).resolvedSnares as unknown[]).filter(
+              (x): x is string => typeof x === 'string'
+            )
+          : []
+      );
+
+      // Confirmed shelter arrivals are monotonic; awaitingShelterNpcIds tracks only transient un-sheltered villagers.
+      const nextShelter = Array.isArray(patch.shelterArrivedNpcIds)
+        ? Array.from(
+            new Set([
+              ...(cur.rescue.shelterArrivedNpcIds || []),
+              ...patch.shelterArrivedNpcIds.map((s) => String(s).slice(0, 48)),
+            ])
+          )
+        : cur.rescue.shelterArrivedNpcIds || [];
+      const shelterSet = new Set(nextShelter);
+
+      const nextAwaiting = Array.isArray(patch.awaitingShelterNpcIds)
+        ? Array.from(
+            new Set(
+              patch.awaitingShelterNpcIds
+                .map((s) => String(s).slice(0, 48))
+                .filter((id) => id.length > 0 && !shelterSet.has(id))
+            )
+          )
+        : (cur.rescue.awaitingShelterNpcIds || []).filter((id) => !shelterSet.has(id));
+
+      // Completed & unlocked areas are monotonic and validated against area objectives.
+      const nextCompletedSet = new Set<RescueAreaId>(cur.rescue.completedAreas);
+      if (Array.isArray(patch.completedAreas)) {
+        for (const area of patch.completedAreas) {
+          if (!RESCUE_AREA_ORDER.includes(area)) continue;
+          if (!cur.rescue.completedAreas.includes(area)) {
+            if (
+              area === 'final_escape' &&
+              !REQUIRED_RESCUED_NPC_IDS.every((npcId) => shelterSet.has(npcId))
+            ) {
+              throw createStorageError(
+                'All required villagers must reach confirmed shelter before completing Final Escape.',
+                400,
+                'FINAL_ESCAPE_REQUIREMENTS_UNMET'
+              );
+            }
+            const areaCfg = EXPEDITION_AREAS[area];
+            const missingObstacle = areaCfg.requiredObstacles.some((obsId) => !resolvedObstacles.has(obsId));
+            const missingSnare = Boolean(areaCfg.requiredSnareId && !resolvedSnares.has(areaCfg.requiredSnareId));
+            const missingNpc = Boolean(areaCfg.requiredNpcArrival && !shelterSet.has(areaCfg.requiredNpcArrival));
+            if (missingObstacle || missingSnare || missingNpc) {
+              throw createStorageError(
+                `Area objectives for ${areaCfg.title} must be resolved before marking it complete.`,
+                400,
+                area === 'final_escape' ? 'FINAL_ESCAPE_REQUIREMENTS_UNMET' : 'AREA_REQUIREMENTS_UNMET'
+              );
+            }
+          }
+          nextCompletedSet.add(area);
+        }
+      }
+
+      const nextUnlockedSet = new Set<RescueAreaId>(cur.rescue.unlockedAreas);
+      if (Array.isArray(patch.unlockedAreas)) {
+        for (const area of patch.unlockedAreas) {
+          if (!RESCUE_AREA_ORDER.includes(area)) continue;
+          const idx = RESCUE_AREA_ORDER.indexOf(area);
+          const priorAreasUnlocked = RESCUE_AREA_ORDER.slice(0, idx).every((prev) =>
+            nextUnlockedSet.has(prev) || patch.unlockedAreas!.includes(prev)
+          );
+          if (!priorAreasUnlocked) {
+            throw createStorageError(
+              'Frostpeak areas must be unlocked sequentially.',
+              400,
+              'AREA_SEQUENCE_INVALID'
+            );
+          }
+          nextUnlockedSet.add(area);
+        }
+      }
+
+      const nextCurrentArea =
+        patch.currentArea &&
+        RESCUE_AREA_ORDER.includes(patch.currentArea) &&
+        nextUnlockedSet.has(patch.currentArea)
+          ? patch.currentArea
+          : cur.rescue.currentArea;
 
       const nextHintCount =
         typeof patch.hintUnlockCount === 'number' && Number.isFinite(patch.hintUnlockCount)
@@ -2144,6 +2251,46 @@ export class RescueService {
           501,
           'REWARDS_UNCONFIGURED'
         );
+      }
+
+      if (cur.authProvider === 'guest') {
+        throw createStorageError(
+          'Authentication is required before claiming Rescue Mode rewards.',
+          401,
+          'AUTH_REQUIRED'
+        );
+      }
+
+      if (cur.rescue.entryPurchaseCount <= 0) {
+        throw createStorageError(
+          'Rescue Mode entry must be purchased before claiming Rescue rewards.',
+          403,
+          'RESCUE_ENTRY_REQUIRED'
+        );
+      }
+
+      if (tier.area && !cur.rescue.completedAreas.includes(tier.area)) {
+        throw createStorageError(
+          `Complete ${EXPEDITION_AREAS[tier.area].title} before claiming this reward.`,
+          403,
+          'REWARD_REQUIREMENTS_UNMET'
+        );
+      }
+
+      if (tier.key === 'full_operation') {
+        const allAreasCleared = RESCUE_AREA_ORDER.every((areaId) =>
+          cur.rescue.completedAreas.includes(areaId)
+        );
+        const allSheltered = REQUIRED_RESCUED_NPC_IDS.every((npcId) =>
+          cur.rescue.shelterArrivedNpcIds.includes(npcId)
+        );
+        if (!allAreasCleared || !allSheltered) {
+          throw createStorageError(
+            'All 5 Frostpeak areas and all required villager shelters must be completed before claiming the operation reward.',
+            403,
+            'REWARD_REQUIREMENTS_UNMET'
+          );
+        }
       }
 
       const xpDelta = tier.xp ?? 0;

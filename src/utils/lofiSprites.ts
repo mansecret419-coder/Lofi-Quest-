@@ -84,6 +84,7 @@ export const LOFI_ANIMATIONS: LofiAnimationSpec[] = [
 
 export const CLASSIC_SCARF_COLOR = '#1b64b8';
 
+const MAX_RECOLOR_CACHE_ENTRIES = 64;
 const imageLoadCache = new Map<string, Promise<HTMLImageElement>>();
 const recoloredDataUrlCache = new Map<string, string>();
 
@@ -108,7 +109,10 @@ export function loadLofiImage(url: string): Promise<HTMLImageElement> {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
-    img.onerror = (err) => reject(err);
+    img.onerror = (err) => {
+      imageLoadCache.delete(url);
+      reject(err);
+    };
     img.src = url;
   });
   imageLoadCache.set(url, promise);
@@ -295,6 +299,12 @@ export async function getRecoloredLofiDataUrl(
   const isAvatar = pose === 'avatar' || pose === 'avatarHappy' || pose === 'avatarHurt';
   drawRecoloredLofiToCanvas(img, ctx, targetHex, { isAvatar });
   const dataUrl = canvas.toDataURL('image/png');
+  if (recoloredDataUrlCache.size >= MAX_RECOLOR_CACHE_ENTRIES) {
+    const oldestKey = recoloredDataUrlCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      recoloredDataUrlCache.delete(oldestKey);
+    }
+  }
   recoloredDataUrlCache.set(cacheKey, dataUrl);
   return dataUrl;
 }

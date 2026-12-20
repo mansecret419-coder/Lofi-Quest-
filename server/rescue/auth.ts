@@ -1,6 +1,5 @@
 import crypto from 'crypto';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import type { NextFunction, Request, Response } from 'express';
 
@@ -10,11 +9,16 @@ const SESSION_TTL_SEC = 30 * 24 * 60 * 60; // 30 days
 const MIN_PROD_SECRET_LEN = 32;
 const MIN_DEV_SECRET_LEN = 16;
 const WALLET_SWITCH_TTL_SEC = 5 * 60;
-const TMP_SECRET_FILE = path.join(os.tmpdir(), '.lofi-quest-session-secret');
 
 // Runtime-generated random secret when SESSION_SECRET is unset (never a hardcoded string).
 let runtimeGeneratedSecret: Buffer | null = null;
 let warningLogged = false;
+
+function resolvePrivateSecretPath(): string {
+  const configuredDir = process.env.RESCUE_DATA_DIR?.trim();
+  const baseDir = configuredDir || path.resolve(process.cwd(), '.lofi-quest-data');
+  return path.join(baseDir, '.session-secret');
+}
 
 export function assertSessionConfig(): void {
   const isProd = process.env.NODE_ENV === 'production';
@@ -25,11 +29,17 @@ export function assertSessionConfig(): void {
     return;
   }
 
+  if (isProd && configured.length > 0 && configured.length < MIN_PROD_SECRET_LEN) {
+    throw new Error(
+      `SESSION_SECRET must be at least ${MIN_PROD_SECRET_LEN} characters in production (got ${configured.length}).`
+    );
+  }
+
   if (!warningLogged) {
     warningLogged = true;
     console.warn(
       isProd
-        ? '[runtime-secret] SESSION_SECRET is unset or shorter than 32 chars in production; generating an instance-local signing secret in tmpdir (set SESSION_SECRET >= 32 chars for multi-instance persistence).'
+        ? '[runtime-secret] SESSION_SECRET is unset in production; using an instance-local 256-bit runtime secret (set SESSION_SECRET >= 32 chars for multi-instance persistence).'
         : '[dev-only] SESSION_SECRET is unset or shorter than 16 chars; using an ephemeral dev signing secret. Set SESSION_SECRET (>= 32 chars) for production.'
     );
   }
@@ -39,16 +49,24 @@ function getOrCreateRuntimeSecret(): Buffer {
   if (runtimeGeneratedSecret) {
     return runtimeGeneratedSecret;
   }
+  const isProd = process.env.NODE_ENV === 'production';
+  if (isProd) {
+    // In production without SESSION_SECRET, keep the 256-bit key strictly in process memory (never in shared /tmp).
+    runtimeGeneratedSecret = crypto.randomBytes(32);
+    return runtimeGeneratedSecret;
+  }
+  const secretPath = resolvePrivateSecretPath();
   try {
-    if (fs.existsSync(TMP_SECRET_FILE)) {
-      const hex = fs.readFileSync(TMP_SECRET_FILE, 'utf8').trim();
+    fs.mkdirSync(path.dirname(secretPath), { recursive: true, mode: 0o700 });
+    if (fs.existsSync(secretPath)) {
+      const hex = fs.readFileSync(secretPath, 'utf8').trim();
       if (/^[a-f0-9]{64}$/i.test(hex)) {
         runtimeGeneratedSecret = Buffer.from(hex, 'hex');
         return runtimeGeneratedSecret;
       }
     }
     const fresh = crypto.randomBytes(32);
-    fs.writeFileSync(TMP_SECRET_FILE, fresh.toString('hex'), { encoding: 'utf8', mode: 0o600 });
+    fs.writeFileSync(secretPath, fresh.toString('hex'), { encoding: 'utf8', mode: 0o600 });
     runtimeGeneratedSecret = fresh;
     return runtimeGeneratedSecret;
   } catch {
@@ -66,8 +84,10 @@ function getSigningKey(): Buffer {
     return crypto.createHash('sha256').update(configured).digest();
   }
 
-  if (configured.length > 0 && isProd) {
-    return crypto.createHash('sha256').update(configured).digest();
+  if (isProd && configured.length > 0) {
+    throw new Error(
+      `SESSION_SECRET must be at least ${MIN_PROD_SECRET_LEN} characters in production (got ${configured.length}).`
+    );
   }
 
   assertSessionConfig();
@@ -76,6 +96,7 @@ function getSigningKey(): Buffer {
 
 interface SessionTokenPayload {
   pid: string;
+  v?: number;
   iat: number;
   exp: number;
 }
@@ -93,10 +114,11 @@ function fromBase64Url(input: string): Buffer {
   return Buffer.from(padded, 'base64');
 }
 
-export function signSessionToken(playerId: string): string {
+export function signSessionToken(playerId: string, sessionVersion = 1): string {
   const nowSec = Math.floor(Date.now() / 1000);
   const payload: SessionTokenPayload = {
     pid: playerId,
+    v: Number.isInteger(sessionVersion) && sessionVersion > 0 ? sessionVersion : 1,
     iat: nowSec,
     exp: nowSec + SESSION_TTL_SEC,
   };
@@ -229,7 +251,12 @@ function readBearerToken(req: Request): string | null {
   return match ? match[1].trim() : null;
 }
 
-export function readSessionPlayerId(req: Request): string | null {
+export interface VerifiedSessionToken {
+  playerId: string;
+  sessionVersion: number;
+}
+
+export function readSessionToken(req: Request): VerifiedSessionToken | null {
   const cookies = parseCookies(req);
   const rawCookieToken = cookies[COOKIE_NAME];
   const verifiedCookie = rawCookieToken ? verifySessionToken(rawCookieToken) : null;
@@ -237,18 +264,31 @@ export function readSessionPlayerId(req: Request): string | null {
   const rawBearerToken = readBearerToken(req);
   const verifiedBearer = rawBearerToken ? verifySessionToken(rawBearerToken) : null;
 
+  const normalize = (p: SessionTokenPayload): VerifiedSessionToken => ({
+    playerId: p.pid,
+    sessionVersion: typeof p.v === 'number' && Number.isInteger(p.v) && p.v > 0 ? p.v : 1,
+  });
+
   if (verifiedCookie && verifiedBearer) {
     if (verifiedCookie.pid === verifiedBearer.pid) {
-      return verifiedCookie.pid;
+      return verifiedBearer.iat >= verifiedCookie.iat
+        ? normalize(verifiedBearer)
+        : normalize(verifiedCookie);
     }
-    return verifiedBearer.iat >= verifiedCookie.iat ? verifiedBearer.pid : verifiedCookie.pid;
+    return verifiedBearer.iat >= verifiedCookie.iat
+      ? normalize(verifiedBearer)
+      : normalize(verifiedCookie);
   }
-  if (verifiedBearer) return verifiedBearer.pid;
-  if (verifiedCookie) return verifiedCookie.pid;
+  if (verifiedBearer) return normalize(verifiedBearer);
+  if (verifiedCookie) return normalize(verifiedCookie);
   return null;
 }
 
-function isHttpsRequest(req: Request): boolean {
+export function readSessionPlayerId(req: Request): string | null {
+  return readSessionToken(req)?.playerId ?? null;
+}
+
+export function isHttpsRequest(req: Request): boolean {
   if (req.secure) return true;
   const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
     .split(',')[0]
@@ -258,15 +298,16 @@ function isHttpsRequest(req: Request): boolean {
   const forwarded = String(req.headers.forwarded || '').toLowerCase();
   if (/proto=https\b/.test(forwarded)) return true;
   if (String(req.headers['x-forwarded-ssl'] || '').trim().toLowerCase() === 'on') return true;
-  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim().toLowerCase() : '';
-  if (origin.startsWith('https://')) return true;
-  const referer = typeof req.headers.referer === 'string' ? req.headers.referer.trim().toLowerCase() : '';
-  if (referer.startsWith('https://')) return true;
   return false;
 }
 
-export function setSessionCookie(req: Request, res: Response, playerId: string): string {
-  const token = signSessionToken(playerId);
+export function setSessionCookie(
+  req: Request,
+  res: Response,
+  playerId: string,
+  sessionVersion = 1
+): string {
+  const token = signSessionToken(playerId, sessionVersion);
   const https = isHttpsRequest(req);
   const attrs = [
     `${COOKIE_NAME}=${encodeURIComponent(token)}`,

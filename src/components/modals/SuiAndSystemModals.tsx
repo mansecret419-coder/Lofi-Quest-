@@ -2,8 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  CloudUpload,
-  Link2,
   RefreshCw,
   Settings,
   ShieldCheck,
@@ -18,7 +16,6 @@ import { COSMETIC_CATALOG } from '../../data/cosmetics';
 import { formatShortAddress } from '../../services/sui/dappKit';
 import { loadKioskListings } from '../../services/sui/kiosk';
 import { beginZkLoginOAuth } from '../../services/sui/zklogin';
-import { uploadSaveToWalrus } from '../../services/storage/walrus';
 import { LeaderboardEntry, PlayerProfile, PlayerSettings } from '../../types/game';
 import { ConfigStatusResponse, KioskListingItem } from '../../types/sui';
 import type { WalletBindOutcome, WalletSwitchPrompt } from '../../App';

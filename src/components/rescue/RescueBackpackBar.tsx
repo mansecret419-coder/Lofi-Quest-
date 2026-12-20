@@ -54,6 +54,19 @@ export function RescueBackpackBar({
     y: number;
     activeDrag: boolean;
   } | null>(null);
+  const dragStateRef = useRef(dragState);
+  dragStateRef.current = dragState;
+  const dragCallbacksRef = useRef({
+    onDragItemChange,
+    onDropAtClientPoint,
+    onDropItemOnObstacle,
+  });
+  dragCallbacksRef.current = {
+    onDragItemChange,
+    onDropAtClientPoint,
+    onDropItemOnObstacle,
+  };
+  const activePointerId = dragState?.pointerId ?? null;
 
   // Prune stale slot indices if backpack shrank after combine or drop
   useEffect(() => {
@@ -66,10 +79,9 @@ export function RescueBackpackBar({
     }
   }, [backpack.length, selectedSlotIndex, onSelectSlot]);
 
-  // Unified pointer drag support isolated per pointerId (safe alongside multi-touch movement buttons)
+  // Unified pointer drag support isolated per pointerId (attaches once per drag gesture)
   useEffect(() => {
-    if (!dragState) return;
-    const activePointerId = dragState.pointerId;
+    if (activePointerId === null) return;
 
     const handleMove = (e: PointerEvent) => {
       if (e.pointerId !== activePointerId) return;
@@ -78,15 +90,19 @@ export function RescueBackpackBar({
         const dist = Math.hypot(e.clientX - prev.startX, e.clientY - prev.startY);
         const nowActive = prev.activeDrag || dist > 10;
         if (nowActive && !prev.activeDrag) {
-          onDragItemChange?.(prev.sourceIndex);
+          dragCallbacksRef.current.onDragItemChange?.(prev.sourceIndex);
         }
-        return { ...prev, x: e.clientX, y: e.clientY, activeDrag: nowActive };
+        const next = { ...prev, x: e.clientX, y: e.clientY, activeDrag: nowActive };
+        dragStateRef.current = next;
+        return next;
       });
     };
 
     const handleUp = (e: PointerEvent) => {
       if (e.pointerId !== activePointerId) return;
-      if (dragState.activeDrag) {
+      const latest = dragStateRef.current;
+      const cbs = dragCallbacksRef.current;
+      if (latest && latest.activeDrag) {
         suppressNextClickRef.current = true;
         window.setTimeout(() => {
           suppressNextClickRef.current = false;
@@ -97,7 +113,7 @@ export function RescueBackpackBar({
 
         if (combineZone?.dataset?.combineZone === 'A' || combineZone?.dataset?.combineZone === 'B') {
           const which = combineZone.dataset.combineZone;
-          const src = dragState.sourceIndex;
+          const src = latest.sourceIndex;
           setCombinePair(([curA, curB]) => {
             if (which === 'A') {
               return [src, curB === src ? null : curB];
@@ -105,13 +121,14 @@ export function RescueBackpackBar({
             return [curA === src ? null : curA, src];
           });
           soundFx.click();
-        } else if (obstacleEl?.dataset?.obstacleId && onDropItemOnObstacle) {
-          onDropItemOnObstacle(obstacleEl.dataset.obstacleId, dragState.sourceIndex);
-        } else if (onDropAtClientPoint) {
-          onDropAtClientPoint(e.clientX, e.clientY, dragState.sourceIndex);
+        } else if (obstacleEl?.dataset?.obstacleId && cbs.onDropItemOnObstacle) {
+          cbs.onDropItemOnObstacle(obstacleEl.dataset.obstacleId, latest.sourceIndex);
+        } else if (cbs.onDropAtClientPoint) {
+          cbs.onDropAtClientPoint(e.clientX, e.clientY, latest.sourceIndex);
         }
       }
-      onDragItemChange?.(null);
+      cbs.onDragItemChange?.(null);
+      dragStateRef.current = null;
       setDragState(null);
     };
 
@@ -123,7 +140,7 @@ export function RescueBackpackBar({
       window.removeEventListener('pointerup', handleUp);
       window.removeEventListener('pointercancel', handleUp);
     };
-  }, [dragState, onDragItemChange, onDropAtClientPoint, onDropItemOnObstacle]);
+  }, [activePointerId]);
 
   const handleSlotTap = (idx: number) => {
     if (suppressNextClickRef.current) {

@@ -126,9 +126,30 @@ export class FrostpeakRescueScene extends BasePlatformScene {
   private transitionCooldownUntil = 0;
   private modalLock = false;
   private nearbyPrompt: string | null = null;
+  private resolvedObstacleSet = new Set<string>();
+  private resolvedSnareSet = new Set<string>();
+  private collectedPickupIds = new Set<string>();
 
   constructor() {
     super({ key: 'FrostpeakRescueScene' });
+  }
+
+  private rebuildResolvedCaches() {
+    this.resolvedObstacleSet.clear();
+    this.resolvedSnareSet.clear();
+    if (!this.rescueState || !this.areaConfig) return;
+    for (const obs of this.areaConfig.obstacles) {
+      if (isObstacleResolved(this.rescueState, obs.obstacleId)) {
+        this.resolvedObstacleSet.add(obs.obstacleId);
+      }
+    }
+    const expMeta = readExpeditionMeta(this.rescueState);
+    for (const snareId of expMeta.resolvedSnares) {
+      this.resolvedSnareSet.add(snareId);
+    }
+    for (const pickupId of expMeta.collectedPickups) {
+      this.collectedPickupIds.add(pickupId);
+    }
   }
 
   public init(data?: Partial<FrostpeakSceneLaunchData>) {
@@ -152,6 +173,8 @@ export class FrostpeakRescueScene extends BasePlatformScene {
     this.transitionCooldownUntil = 0;
     this.modalLock = false;
     this.nearbyPrompt = null;
+    this.collectedPickupIds = new Set<string>();
+    this.rebuildResolvedCaches();
   }
 
   public preload() {
@@ -194,6 +217,7 @@ export class FrostpeakRescueScene extends BasePlatformScene {
 
   public syncWithRescueState(nextState: RescueExpeditionState) {
     this.rescueState = nextState;
+    this.rebuildResolvedCaches();
     this.refreshHighlightsAndVisuals();
   }
 
@@ -246,6 +270,22 @@ export class FrostpeakRescueScene extends BasePlatformScene {
     return null;
   }
 
+  protected onCoinCollected(coin: Phaser.Physics.Arcade.Sprite) {
+    const pickupId = coin.getData('pickupId') as string | undefined;
+    if (pickupId && !this.collectedPickupIds.has(pickupId)) {
+      this.collectedPickupIds.add(pickupId);
+      this.expCallbacks?.onPickupCoinOrShard(pickupId);
+    }
+  }
+
+  protected onShardCollected(shard: Phaser.Physics.Arcade.Sprite) {
+    const pickupId = shard.getData('pickupId') as string | undefined;
+    if (pickupId && !this.collectedPickupIds.has(pickupId)) {
+      this.collectedPickupIds.add(pickupId);
+      this.expCallbacks?.onPickupCoinOrShard(pickupId);
+    }
+  }
+
   protected buildLevel(tileKey: string) {
     const expMeta = readExpeditionMeta(this.rescueState);
 
@@ -256,14 +296,18 @@ export class FrostpeakRescueScene extends BasePlatformScene {
     this.areaConfig.coins.forEach((arc, idx) => {
       const pickupId = `${this.areaConfig.id}_coin_${idx}`;
       if (!expMeta.collectedPickups.includes(pickupId)) {
-        this.spawnCoinArc(arc.x, arc.y, arc.count, 44);
+        const coins = this.spawnCoinArc(arc.x, arc.y, arc.count, 44);
+        for (const coin of coins) {
+          coin.setData('pickupId', pickupId);
+        }
       }
     });
 
     this.areaConfig.shards.forEach((sh, idx) => {
       const pickupId = `${this.areaConfig.id}_shard_${idx}`;
       if (!expMeta.collectedPickups.includes(pickupId)) {
-        this.shardsGroup.create(sh.x, sh.y, 'sui-shard');
+        const shard = this.shardsGroup.create(sh.x, sh.y, 'sui-shard') as Phaser.Physics.Arcade.Sprite;
+        shard.setData('pickupId', pickupId);
       }
     });
 
@@ -653,16 +697,41 @@ export class FrostpeakRescueScene extends BasePlatformScene {
   }
 
   private rebuildDropNodes() {
-    for (const node of this.dropNodes) {
-      node.sprite.destroy();
-      node.label.destroy();
-    }
-    this.dropNodes = [];
-
     const areaDrops = this.rescueState.droppedItems.filter(
       (d) => d.area === this.areaConfig.id
     );
+    const nextById = new Map<string, RescueDroppedItem>();
+    for (const d of areaDrops) {
+      nextById.set(d.dropId, d);
+    }
+
+    const keptNodes: Array<{
+      drop: RescueDroppedItem;
+      sprite: Phaser.GameObjects.Image;
+      label: Phaser.GameObjects.Text;
+    }> = [];
+    const existingIds = new Set<string>();
+
+    for (const node of this.dropNodes) {
+      const next = nextById.get(node.drop.dropId);
+      const unchanged =
+        next &&
+        next.itemId === node.drop.itemId &&
+        next.x === node.drop.x &&
+        next.y === node.drop.y &&
+        next.name === node.drop.name;
+      if (unchanged) {
+        node.drop = next;
+        keptNodes.push(node);
+        existingIds.add(next.dropId);
+      } else {
+        node.sprite.destroy();
+        node.label.destroy();
+      }
+    }
+
     for (const drop of areaDrops) {
+      if (existingIds.has(drop.dropId)) continue;
       // Map normalized 0..900 x into area's world width and snap safely onto solid terrain
       const rawWx = Math.round((drop.x / 900) * (this.worldWidth - 220)) + 110;
       const rawWy = Math.min(556, Math.max(360, Math.round((drop.y / 380) * 320) + 230));
@@ -671,12 +740,6 @@ export class FrostpeakRescueScene extends BasePlatformScene {
         .image(wx, wy, 'fp-dropped-pack')
         .setDepth(26)
         .setInteractive({ useHandCursor: true });
-
-      sprite.on('pointerdown', () => {
-        if (!this.modalLock && !this.runEnded) {
-          this.expCallbacks.onInspectDroppedItem(drop);
-        }
-      });
 
       const def = getRescueItemDef(drop.itemId);
       const label = this.add
@@ -691,8 +754,17 @@ export class FrostpeakRescueScene extends BasePlatformScene {
         .setOrigin(0.5)
         .setDepth(27);
 
-      this.dropNodes.push({ drop, sprite, label });
+      const entry = { drop, sprite, label };
+      sprite.on('pointerdown', () => {
+        if (!this.modalLock && !this.runEnded) {
+          this.expCallbacks.onInspectDroppedItem(entry.drop);
+        }
+      });
+
+      keptNodes.push(entry);
     }
+
+    this.dropNodes = keptNodes;
   }
 
   private refreshHighlightsAndVisuals() {
@@ -941,6 +1013,14 @@ export class FrostpeakRescueScene extends BasePlatformScene {
     }
 
     // 2. Ground-verified checkpoints so mid-air jumps over abysses NEVER trap Lofi in a death loop
+    const px = this.player.x;
+    const py = this.player.y;
+    const withinRadius = (x: number, y: number, r: number) => {
+      const dx = px - x;
+      const dy = py - y;
+      return dx * dx + dy * dy < r * r;
+    };
+
     const pBody = this.player.body as Phaser.Physics.Arcade.Body;
     const isGroundedSafe = Boolean(pBody && (pBody.blocked.down || pBody.touching.down));
     if (isGroundedSafe) {
@@ -948,28 +1028,22 @@ export class FrostpeakRescueScene extends BasePlatformScene {
         .getChildren()
         .some((child) => {
           const sp = child as Phaser.Physics.Arcade.Sprite;
-          return Phaser.Math.Distance.Between(this.player.x, this.player.y, sp.x, sp.y) < 62;
+          return withinRadius(sp.x, sp.y, 62);
         });
-      if (!nearSpikes && Math.abs(this.player.x - this.lastCheckpoint.x) >= 180 && this.player.x > 160) {
-        this.lastCheckpoint = { x: Math.round(this.player.x), y: Math.round(this.player.y - 12) };
+      if (!nearSpikes && Math.abs(px - this.lastCheckpoint.x) >= 180 && px > 160) {
+        this.lastCheckpoint = { x: Math.round(px), y: Math.round(py - 12) };
       }
     }
 
     // 3. Auto-trigger transition when walking directly into Left/Right Trail Arches (after short spawn cooldown)
     if (time > this.transitionCooldownUntil) {
-      if (
-        this.leftArch &&
-        Phaser.Math.Distance.Between(this.player.x, this.player.y, this.leftArch.sprite.x, this.leftArch.sprite.y) < 52
-      ) {
+      if (this.leftArch && withinRadius(this.leftArch.sprite.x, this.leftArch.sprite.y, 52)) {
         this.transitionCooldownUntil = time + 1400;
         this.expCallbacks.onTransitionArea(this.leftArch.targetArea);
         return;
       }
 
-      if (
-        this.rightArch &&
-        Phaser.Math.Distance.Between(this.player.x, this.player.y, this.rightArch.sprite.x, this.rightArch.sprite.y) < 52
-      ) {
+      if (this.rightArch && withinRadius(this.rightArch.sprite.x, this.rightArch.sprite.y, 52)) {
         this.transitionCooldownUntil = time + 1400;
         if (this.rightArch.isFinalEscape) {
           this.expCallbacks.onFinalEscapeTrigger();
@@ -980,24 +1054,27 @@ export class FrostpeakRescueScene extends BasePlatformScene {
       }
     }
 
-    // 4. Contextual nearby prompt for touch/keyboard clarity
+    // 4. Contextual nearby prompt for touch/keyboard clarity (zero per-frame Set/sqrt allocations)
     let prompt: string | null = null;
-    const px = this.player.x;
-    const py = this.player.y;
 
     for (const obs of this.obstacleNodes) {
-      if (!isObstacleResolved(this.rescueState, obs.obstacleId) && Phaser.Math.Distance.Between(px, py, obs.x, obs.y) < 145) {
+      if (!this.resolvedObstacleSet.has(obs.obstacleId) && withinRadius(obs.x, obs.y, 145)) {
         const def = getRescueObstacleById(obs.obstacleId);
         prompt = `Near ${def?.title || 'Obstacle'} — Select or Drag item, or press E / ACT`;
         break;
       }
     }
-    if (!prompt && this.snareNode && !isSnareResolved(this.rescueState, this.snareNode.snareId) && Phaser.Math.Distance.Between(px, py, this.snareNode.x, this.snareNode.y) < 145) {
+    if (
+      !prompt &&
+      this.snareNode &&
+      !this.resolvedSnareSet.has(this.snareNode.snareId) &&
+      withinRadius(this.snareNode.x, this.snareNode.y, 145)
+    ) {
       prompt = `Near ${this.areaConfig.snare?.title} — Select Pickaxe/Crank & press E / ACT`;
     }
     if (!prompt) {
       for (const objNode of this.objectNodes) {
-        if (objNode.sprite.visible && Phaser.Math.Distance.Between(px, py, objNode.sprite.x, objNode.sprite.y) < 115) {
+        if (objNode.sprite.visible && withinRadius(objNode.sprite.x, objNode.sprite.y, 115)) {
           prompt = `Inspect ${objNode.obj.title} (Press E / ACT or Tap)`;
           break;
         }
@@ -1005,7 +1082,7 @@ export class FrostpeakRescueScene extends BasePlatformScene {
     }
     if (!prompt) {
       for (const npc of this.npcNodes) {
-        if (Phaser.Math.Distance.Between(px, py, npc.sprite.x, npc.sprite.y) < 130) {
+        if (withinRadius(npc.sprite.x, npc.sprite.y, 130)) {
           const entry = getRescueNpcEntry(npc.npcId);
           prompt = `Talk to ${entry.displayName} (Press E / ACT or Tap)`;
           break;
@@ -1015,9 +1092,9 @@ export class FrostpeakRescueScene extends BasePlatformScene {
     this.nearbyPrompt = prompt;
   }
 
-  protected pushHud(force: boolean) {
-    super.pushHud(force);
-    if (!this.expCallbacks) return;
+  protected pushHud(force: boolean): boolean {
+    const pushed = super.pushHud(force);
+    if (!pushed || !this.expCallbacks) return false;
     const normX = Math.max(48, Math.min(860, Math.round((this.player.x / this.worldWidth) * 900)));
     const normY = Math.max(88, Math.min(340, Math.round((this.player.y / this.worldHeight) * 380)));
     this.expCallbacks.onAreaHudUpdate({
@@ -1034,6 +1111,7 @@ export class FrostpeakRescueScene extends BasePlatformScene {
       },
       nearbyPrompt: this.nearbyPrompt,
     });
+    return true;
   }
 }
 

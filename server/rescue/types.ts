@@ -27,6 +27,8 @@ export interface CoinLedgerEntry {
 export interface PlayerServerRecord extends PlayerServerSnapshot {
   createdAt: string;
   updatedAt: string;
+  /** Monotonic token version incremented on disconnect/revocation so prior HMAC tokens fail immediately. */
+  sessionVersion?: number;
   /** Unclaimed Story Mode rewards queued while playing as Guest. */
   pendingStoryRewards?: PendingStoryReward[];
   /** Bounded audit record of permanently claimed pending Story rewards. */

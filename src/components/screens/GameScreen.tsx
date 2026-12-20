@@ -151,22 +151,26 @@ export function GameScreen({
     });
   }, [resetAllTouchInputs]);
 
+  const gameRef = useRef<Phaser.Game | null>(null);
+  const gameReadyRef = useRef(false);
+  const skinRef = useRef(skin);
+  skinRef.current = skin;
+  const resetAllTouchInputsRef = useRef(resetAllTouchInputs);
+  resetAllTouchInputsRef.current = resetAllTouchInputs;
+  const togglePauseRef = useRef(togglePause);
+  togglePauseRef.current = togglePause;
+
+  // Mount a single persistent Phaser.Game instance for the lifetime of GameScreen
   useEffect(() => {
     const container = hostRef.current;
     if (!container) return;
-
-    let destroyed = false;
-    resetAllTouchInputs();
-    setPaused(false);
-
-    const SceneClass = level.mode === 'story' ? StoryScene : RescueScene;
 
     const game = new Phaser.Game({
       type: Phaser.AUTO,
       parent: container,
       width: 1280,
       height: 720,
-      backgroundColor: level.mode === 'story' ? '#60a5fa' : '#1e163b',
+      backgroundColor: '#1e163b',
       scale: {
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH,
@@ -181,53 +185,86 @@ export function GameScreen({
       scene: [],
     });
 
+    gameRef.current = game;
+    gameReadyRef.current = Boolean(game.scene?.isBooted);
+    if (!gameReadyRef.current) {
+      game.events.once(Phaser.Core.Events.READY, () => {
+        gameReadyRef.current = true;
+      });
+    }
+
+    return () => {
+      resetAllTouchInputsRef.current();
+      sceneRef.current = null;
+      gameReadyRef.current = false;
+      gameRef.current = null;
+      game.destroy(true);
+    };
+  }, []);
+
+  // Switch or restart the active scene inside the persistent Phaser.Game on level, retry, or skin change
+  useEffect(() => {
+    const game = gameRef.current;
+    if (!game) return;
+
+    let cancelled = false;
+    resetAllTouchInputsRef.current();
+    setPaused(false);
+
+    const SceneClass = level.mode === 'story' ? StoryScene : RescueScene;
+    const sceneKey = level.mode === 'story' ? 'StoryScene' : 'RescueScene';
+    const otherKey = level.mode === 'story' ? 'RescueScene' : 'StoryScene';
+
     const launchData: SceneLaunchData = {
       levelId: level.id,
       levelName: level.title,
       mode: level.mode,
-      cosmetic: skin,
+      cosmetic: skinRef.current,
       touchInput: touchInputRef.current,
       callbacks: {
         onHudUpdate: (snapshot) => {
-          if (!destroyed) setHud(snapshot);
+          if (!cancelled) setHud(snapshot);
         },
         onRunComplete: (result) => {
-          if (!destroyed) {
-            resetAllTouchInputs();
+          if (!cancelled) {
+            resetAllTouchInputsRef.current();
             onRunCompleteRef.current(result);
           }
         },
         onTogglePauseRequest: () => {
-          if (!destroyed) {
-            togglePause();
+          if (!cancelled) {
+            togglePauseRef.current();
           }
         },
       },
     };
 
-    const sceneKey = level.mode === 'story' ? 'StoryScene' : 'RescueScene';
-    const mountScene = () => {
-      if (destroyed) return;
+    const startOrRestartScene = () => {
+      if (cancelled || gameRef.current !== game) return;
+      if (game.scene.getScene(otherKey)) {
+        game.scene.stop(otherKey);
+      }
       const existing = game.scene.getScene(sceneKey) as BasePlatformScene | null;
-      const activeScene =
-        existing ||
-        (game.scene.add(sceneKey, SceneClass, true, launchData) as BasePlatformScene | null);
-      sceneRef.current = activeScene || (game.scene.getScene(sceneKey) as BasePlatformScene | null);
+      if (existing) {
+        game.scene.start(sceneKey, launchData);
+        sceneRef.current = existing;
+      } else {
+        const added = game.scene.add(sceneKey, SceneClass, true, launchData) as BasePlatformScene | null;
+        sceneRef.current = added || (game.scene.getScene(sceneKey) as BasePlatformScene | null);
+      }
     };
 
-    if (game.scene?.isBooted) {
-      mountScene();
+    if (gameReadyRef.current || game.scene?.isBooted) {
+      startOrRestartScene();
     } else {
-      game.events.once(Phaser.Core.Events.READY, mountScene);
+      game.events.once(Phaser.Core.Events.READY, startOrRestartScene);
     }
 
     return () => {
-      destroyed = true;
-      resetAllTouchInputs();
-      sceneRef.current = null;
-      game.destroy(true);
+      cancelled = true;
+      game.events.off(Phaser.Core.Events.READY, startOrRestartScene);
     };
-  }, [level.id, level.mode, level.title, runAttemptKey, skin.id, resetAllTouchInputs, togglePause]);
+  }, [level.id, level.mode, level.title, runAttemptKey, skin.id]);
 
   // Global pointer/touch release & blur safeguard so held buttons never get stuck
   useEffect(() => {

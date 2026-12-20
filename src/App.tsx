@@ -172,10 +172,21 @@ function LofiQuestShell() {
     return promise;
   }, []);
 
-  // Sync audio preferences
+  // Sync full audio preferences (master, music, SFX, and per-category gains)
   useEffect(() => {
-    soundFx.configure(profile.settings.soundEnabled, profile.settings.sfxVolume);
-  }, [profile.settings.soundEnabled, profile.settings.sfxVolume]);
+    soundFx.configure(profile.settings);
+  }, [profile.settings]);
+
+  // Sync adaptive background music theme with the active screen
+  useEffect(() => {
+    if (screen === 'gameplay' || screen === 'frostpeakExpedition') {
+      soundFx.setMusicTheme('adventure');
+    } else if (screen === 'communityHub' || screen === 'memeStudio' || screen === 'ctTranslator') {
+      soundFx.setMusicTheme('hub');
+    } else {
+      soundFx.setMusicTheme('menu');
+    }
+  }, [screen]);
 
   // Bootstrap server session (authoritative Coin ledger initialized at 0), fetch config status & check zkLogin redirect hash
   useEffect(() => {
@@ -285,16 +296,6 @@ function LofiQuestShell() {
     };
   }, [screen, activeLevel.id, activeLevel.mode, runAttemptKey, initializeGuestSession]);
 
-  // Keep local UI display aware if dApp Kit already holds a verified wallet session address;
-  // never auto-bind an unverified address to a different server record without personal message signature.
-  useEffect(() => {
-    if (walletConn.isConnected && walletConn.account?.address) {
-      const addr = walletConn.account.address.toLowerCase();
-      if (profile.walletAddress && profile.walletAddress.toLowerCase() === addr && profile.authProvider === 'wallet') {
-        return;
-      }
-    }
-  }, [walletConn.isConnected, walletConn.account?.address, profile.walletAddress, profile.authProvider]);
 
   // Fetch live onchain SUI balance whenever an active Sui/zkLogin address exists
   useEffect(() => {
