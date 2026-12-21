@@ -3,7 +3,14 @@ import { verifyPersonalMessageSignature } from '@mysten/sui/verify';
 import { COSMETIC_CATALOG } from '../../src/data/cosmetics';
 import { EXPEDITION_AREAS, REQUIRED_RESCUED_NPC_IDS } from '../../src/data/frostpeakExpedition';
 import { ALL_LEVELS, getLevelById } from '../../src/data/levels';
+import { SURVIVAL_BATTLEGROUNDS } from '../../src/data/survivalBattlegrounds';
+import { SURVIVAL_MAX_WAVES, SURVIVAL_REWARDS } from '../../src/data/survivalConfig';
 import { AuthProviderType, InventoryItem } from '../../src/types/game';
+import type {
+  SurvivalBattlegroundId,
+  SurvivalRunCompleteResponse,
+  SurvivalRunStartResponse,
+} from '../../src/types/survival';
 import {
   ActiveStoryRun,
   ClaimedStoryReward,
@@ -35,11 +42,13 @@ import {
 import { RescueStorageRepository } from './repository';
 import { getRescueRewardConfig } from './rewardConfig';
 import {
+  ActiveSurvivalRunRecord,
   CoinLedgerReason,
   createStorageError,
   PlayerServerRecord,
   RescueEventSchedule,
   RescueStatePatch,
+  VerifiedSurvivalRunSummary,
 } from './types';
 
 export const DEFAULT_RESCUE_EVENT_ID = 'frostpeak-rescue-s1';
@@ -58,6 +67,8 @@ const MIN_STORY_WIN_ELAPSED_MS = 8_000; // Physics fastest possible traverse at 
 const MIN_STORY_LOSS_ELAPSED_MS = 2_000; // 3 hearts with 1.15s invulnerability windows
 const MAX_COMPLETED_STORY_RUN_IDS = 200;
 const STORY_RUN_ID_RE = /^srun_[a-fA-F0-9]{16,64}$/;
+const SURVIVAL_RUN_ID_RE = /^srv_[a-fA-F0-9]{16,64}$/;
+const VALID_SURVIVAL_ARENAS = new Set<string>(SURVIVAL_BATTLEGROUNDS.map((b) => b.id));
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const SUI_ADDR_RE = /^0x[a-fA-F0-9]{64}$/;
 const ORDERED_LEVEL_IDS = ALL_LEVELS.map((l) => l.id);
@@ -2313,6 +2324,274 @@ export class RescueService {
           message: `Claimed ${tier.description}`,
           rewardKey,
           player: toPlayerSnapshot(next),
+        },
+      };
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* SURVIVAL MODE RUN LIFECYCLE, REWARDS & LEADERBOARD                 */
+  /* ------------------------------------------------------------------ */
+  async startSurvivalRun(
+    playerId: string,
+    battlegroundIdRaw: string
+  ): Promise<SurvivalRunStartResponse> {
+    const battlegroundId = String(battlegroundIdRaw || '').trim() as SurvivalBattlegroundId;
+    if (!VALID_SURVIVAL_ARENAS.has(battlegroundId)) {
+      throw createStorageError('Unknown Survival battleground.', 400, 'INVALID_BATTLEGROUND');
+    }
+
+    return this.repo.mutatePlayerAtomic<SurvivalRunStartResponse>(playerId, (cur) => {
+      const nowMs = Date.now();
+      const activeSurvivalRun: ActiveSurvivalRunRecord = {
+        runId: `srv_${crypto.randomUUID().replace(/-/g, '')}`,
+        battlegroundId,
+        startedAt: new Date(nowMs).toISOString(),
+        startedAtMs: nowMs,
+        expiresAtMs: nowMs + SURVIVAL_REWARDS.runExpiryMs,
+      };
+      const next: PlayerServerRecord = {
+        ...cur,
+        activeSurvivalRun,
+        updatedAt: new Date(nowMs).toISOString(),
+      };
+      return {
+        next,
+        result: {
+          ok: true,
+          runId: activeSurvivalRun.runId,
+          battlegroundId: activeSurvivalRun.battlegroundId,
+          startedAt: activeSurvivalRun.startedAt,
+          expiresAt: new Date(activeSurvivalRun.expiresAtMs).toISOString(),
+        },
+      };
+    });
+  }
+
+  async completeSurvivalRun(
+    playerId: string,
+    payload: {
+      idempotencyKey: string;
+      runId: string;
+      battlegroundId: SurvivalBattlegroundId;
+      won: boolean;
+      wavesCleared: number;
+      totalCalmed: number;
+      beastsCalmed: number;
+      heartsRemaining: number;
+      durationSec: number;
+    }
+  ): Promise<SurvivalRunCompleteResponse> {
+    const idemKey = sanitizeIdempotencyKey(payload.idempotencyKey, 'survival');
+    if (!VALID_SURVIVAL_ARENAS.has(payload.battlegroundId)) {
+      throw createStorageError('Unknown Survival battleground.', 400, 'INVALID_BATTLEGROUND');
+    }
+
+    return this.repo.mutatePlayerAtomic<SurvivalRunCompleteResponse>(playerId, (cur) => {
+      if (cur.processedIdempotencyKeys.includes(idemKey)) {
+        const cached = (cur.idempotentOutcomes[idemKey] as Partial<SurvivalRunCompleteResponse>) || {};
+        return {
+          next: cur,
+          result: {
+            status: cached.status === 'pending_auth' ? 'pending_auth' : 'claimed',
+            runId: cached.runId || payload.runId,
+            score: Number(cached.score ?? 0),
+            coinsGranted: Number(cached.coinsGranted ?? 0),
+            xpGranted: Number(cached.xpGranted ?? 0),
+            coinsPending: cached.coinsPending,
+            xpPending: cached.xpPending,
+            idempotentReplay: true,
+            player: toPlayerSnapshot(cur),
+          },
+        };
+      }
+
+      const rawRunId = String(payload.runId || '').trim();
+      if (!SURVIVAL_RUN_ID_RE.test(rawRunId)) {
+        throw createStorageError('Invalid Survival runId.', 400, 'INVALID_SURVIVAL_RUN_ID');
+      }
+
+      const completedIds = cur.completedSurvivalRunIds || [];
+      if (completedIds.includes(rawRunId)) {
+        throw createStorageError('Survival run already completed.', 409, 'SURVIVAL_RUN_ALREADY_COMPLETED');
+      }
+
+      const activeRun = cur.activeSurvivalRun;
+      if (!activeRun || activeRun.runId !== rawRunId) {
+        throw createStorageError(
+          'No matching active Survival run found. Start a fresh arena run.',
+          400,
+          'SURVIVAL_RUN_NOT_FOUND'
+        );
+      }
+      if (activeRun.battlegroundId !== payload.battlegroundId) {
+        throw createStorageError('Survival battleground mismatch.', 400, 'SURVIVAL_ARENA_MISMATCH');
+      }
+
+      const nowMs = Date.now();
+      if (nowMs > activeRun.expiresAtMs) {
+        throw createStorageError('Survival run expired.', 400, 'SURVIVAL_RUN_EXPIRED');
+      }
+
+      const serverElapsedMs = nowMs - activeRun.startedAtMs;
+      if (serverElapsedMs < SURVIVAL_REWARDS.minRunDurationMs) {
+        throw createStorageError('Survival run timing failed validation.', 400, 'RUN_TIMING_INVALID');
+      }
+
+      const wavesCleared = Math.max(0, Math.min(SURVIVAL_MAX_WAVES, Math.floor(Number(payload.wavesCleared) || 0)));
+      const won = Boolean(payload.won) && wavesCleared >= SURVIVAL_MAX_WAVES;
+      const maxReasonableCalmed = Math.max(30, wavesCleared * 130 + 60);
+      const totalCalmed = Math.max(0, Math.min(maxReasonableCalmed, Math.floor(Number(payload.totalCalmed) || 0)));
+      const maxReasonableBeasts = Math.max(0, Math.floor(wavesCleared / 5) * 7 + 7);
+      const beastsCalmed = Math.max(0, Math.min(maxReasonableBeasts, Math.floor(Number(payload.beastsCalmed) || 0)));
+      const heartsRemaining = Math.max(0, Math.min(3, Math.floor(Number(payload.heartsRemaining) || 0)));
+      const durationSec = Math.max(
+        1,
+        Math.min(21_600, Math.max(Math.round(Number(payload.durationSec) || 1), Math.floor(serverElapsedMs / 1000)))
+      );
+
+      // Authoritative server-computed coins, XP & score (never trust client totals)
+      const coinsEarned =
+        wavesCleared * SURVIVAL_REWARDS.coinsPerWaveCleared +
+        beastsCalmed * SURVIVAL_REWARDS.coinsPerBeastCalmed +
+        (won ? SURVIVAL_REWARDS.wave100ClearBonusCoins : 0);
+      const xpEarned =
+        wavesCleared * SURVIVAL_REWARDS.xpPerWaveCleared +
+        beastsCalmed * SURVIVAL_REWARDS.xpPerBeastCalmed +
+        (won ? SURVIVAL_REWARDS.wave100ClearBonusXp : 0);
+      const score =
+        wavesCleared * SURVIVAL_REWARDS.scorePerWave +
+        totalCalmed * SURVIVAL_REWARDS.scorePerCalmed +
+        beastsCalmed * SURVIVAL_REWARDS.scorePerBeast +
+        (won ? heartsRemaining * SURVIVAL_REWARDS.scorePerHeartRemaining : 0);
+
+      const summary: VerifiedSurvivalRunSummary = {
+        runId: rawRunId,
+        battlegroundId: payload.battlegroundId,
+        wavesCleared,
+        totalCalmed,
+        beastsCalmed,
+        coins: coinsEarned,
+        durationSec,
+        score,
+        completedAt: new Date(nowMs).toISOString(),
+        submittedToLeaderboard: false,
+      };
+
+      const isGuest = cur.authProvider === 'guest';
+      let next: PlayerServerRecord = isGuest
+        ? { ...cur }
+        : applyXpAndCoins(cur, xpEarned, coinsEarned, 'survival_complete', payload.battlegroundId);
+
+      next = {
+        ...next,
+        activeSurvivalRun: null,
+        completedSurvivalRunIds: [...completedIds, rawRunId].slice(-MAX_COMPLETED_STORY_RUN_IDS),
+        lastVerifiedSurvivalByArena: {
+          ...(next.lastVerifiedSurvivalByArena || {}),
+          [payload.battlegroundId]: summary,
+        },
+        updatedAt: new Date(nowMs).toISOString(),
+      };
+
+      const outcome: Omit<SurvivalRunCompleteResponse, 'player' | 'idempotentReplay'> = isGuest
+        ? {
+            status: 'pending_auth',
+            runId: rawRunId,
+            score,
+            coinsGranted: 0,
+            xpGranted: 0,
+            coinsPending: coinsEarned,
+            xpPending: xpEarned,
+          }
+        : {
+            status: 'claimed',
+            runId: rawRunId,
+            score,
+            coinsGranted: coinsEarned,
+            xpGranted: xpEarned,
+          };
+
+      next = recordIdempotency(next, idemKey, outcome);
+
+      return {
+        next,
+        result: {
+          ...outcome,
+          idempotentReplay: false,
+          player: toPlayerSnapshot(next),
+        },
+      };
+    });
+  }
+
+  async consumeVerifiedSurvivalLeaderboardRun(
+    playerId: string,
+    params: { battlegroundId: string; runId?: string }
+  ): Promise<{
+    runId: string;
+    playerName: string;
+    authType: AuthProviderType;
+    levelId: string;
+    mode: 'survival';
+    coins: number;
+    durationSec: number;
+    score: number;
+  }> {
+    if (!VALID_SURVIVAL_ARENAS.has(params.battlegroundId)) {
+      throw createStorageError('Invalid Survival battleground.', 400, 'INVALID_BATTLEGROUND');
+    }
+
+    return this.repo.mutatePlayerAtomic(playerId, (cur) => {
+      const verified = cur.lastVerifiedSurvivalByArena?.[params.battlegroundId];
+      if (!verified) {
+        throw createStorageError(
+          'Complete a verified Survival run before posting to the leaderboard.',
+          403,
+          'LEADERBOARD_UNVERIFIED_RUN'
+        );
+      }
+
+      const requestedRunId = typeof params.runId === 'string' ? params.runId.trim() : '';
+      if (requestedRunId && verified.runId !== requestedRunId) {
+        throw createStorageError(
+          'Leaderboard runId does not match your latest verified Survival run.',
+          403,
+          'LEADERBOARD_RUN_MISMATCH'
+        );
+      }
+
+      if (verified.submittedToLeaderboard) {
+        throw createStorageError(
+          'This Survival run score has already been submitted.',
+          409,
+          'LEADERBOARD_DUPLICATE_RUN'
+        );
+      }
+
+      const next: PlayerServerRecord = {
+        ...cur,
+        lastVerifiedSurvivalByArena: {
+          ...(cur.lastVerifiedSurvivalByArena || {}),
+          [params.battlegroundId]: {
+            ...verified,
+            submittedToLeaderboard: true,
+          },
+        },
+        updatedAt: new Date().toISOString(),
+      };
+
+      return {
+        next,
+        result: {
+          runId: verified.runId,
+          playerName: cur.name,
+          authType: cur.authProvider,
+          levelId: verified.battlegroundId,
+          mode: 'survival' as const,
+          coins: verified.coins,
+          durationSec: verified.durationSec,
+          score: verified.score,
         },
       };
     });

@@ -19,6 +19,7 @@ interface ModeSelectScreenProps {
   onRename: (name: string) => void;
   onSelectMode: (mode: GameMode) => void;
   onOpenFrostpeakRescue: () => void;
+  onOpenSurvivalMode: () => void;
   onBackToLobby: () => void;
   onOpenIslandSelect: () => void;
   onOpenCommunityHub?: () => void;
@@ -37,6 +38,7 @@ export function ModeSelectScreen({
   onRename,
   onSelectMode,
   onOpenFrostpeakRescue,
+  onOpenSurvivalMode,
   onBackToLobby,
   onOpenIslandSelect,
   onOpenCommunityHub,
@@ -89,8 +91,8 @@ export function ModeSelectScreen({
           />
         </div>
 
-        {/* Center Header + Two Mode Cards */}
-        <div className="flex flex-col items-center w-full max-w-3xl my-auto">
+        {/* Center Header + Three Mode Cards */}
+        <div className="flex flex-col items-center w-full max-w-5xl my-auto">
           <div className="text-center mb-2 md:mb-3">
             <h1 className="font-display font-bold text-2xl sm:text-3xl md:text-4xl text-white text-stroke-heavy tracking-wide">
               GAME MODES
@@ -100,7 +102,7 @@ export function ModeSelectScreen({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-6 w-full">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4 w-full">
             {/* STORY MODE CARD */}
             <div className="relative rounded-2xl border-[3px] border-amber-300 bg-gradient-to-b from-[#133568] to-[#0a1d3d] shadow-[0_16px_34px_rgba(3,10,24,0.75)] overflow-hidden flex flex-col">
               <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-lg bg-amber-400 border-2 border-[#0b1c36] text-[10px] font-black tracking-wider text-[#0b1c36] shadow">
@@ -190,6 +192,44 @@ export function ModeSelectScreen({
                     Play Moonlit Ruins (Stage 2-1)
                   </button>
                 </div>
+              </div>
+            </div>
+
+            {/* SURVIVAL MODE CARD */}
+            <div className="relative rounded-2xl border-[3px] border-emerald-300/85 bg-gradient-to-b from-[#0d354c] to-[#081b2f] shadow-[0_16px_34px_rgba(3,10,24,0.75)] overflow-hidden flex flex-col">
+              <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-lg bg-emerald-400 border border-[#0b1c36] text-[10px] font-black tracking-wider text-[#0b1c36] shadow">
+                NEW &bull; 100 WAVES
+              </div>
+
+              <div className="h-24 sm:h-28 md:h-40 overflow-hidden relative">
+                <img
+                  src={STORY_BG}
+                  alt="Survival Mode Frostpeak Battleground"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#08253a] via-cyan-950/25 to-indigo-950/40" />
+              </div>
+
+              <div className="p-3 md:p-4 flex flex-col flex-1 justify-between text-center">
+                <div>
+                  <h2 className="font-display font-bold text-xl md:text-2xl text-white text-stroke-dark">
+                    SURVIVAL MODE
+                  </h2>
+                  <p className="text-[11px] md:text-xs text-sky-100/85 font-semibold mt-1">
+                    Endure 100 waves across 3 frozen battlegrounds using Freeze, Snow Ball &amp; Wind Blast.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.click();
+                    onOpenSurvivalMode();
+                  }}
+                  className="mt-3 md:mt-4 w-full py-2 md:py-2.5 rounded-xl bg-gradient-to-r from-[#10b981] to-[#06b6d4] hover:from-[#34d399] hover:to-[#22d3ee] border-2 border-[#0b1c36] font-display font-bold text-sm md:text-base text-[#06202c] tracking-wide shadow-[0_4px_0_#091429]"
+                >
+                  ENTER SURVIVAL
+                </button>
               </div>
             </div>
           </div>

@@ -17,6 +17,11 @@ import {
   WalletVerifyResponse,
 } from '../../types/rescue';
 import type { LeaderboardEntry } from '../../types/game';
+import type {
+  SurvivalBattlegroundId,
+  SurvivalRunCompleteResponse,
+  SurvivalRunStartResponse,
+} from '../../types/survival';
 
 export class ApiHttpError extends Error {
   constructor(
@@ -243,6 +248,50 @@ export async function submitLeaderboardScore(params: {
   return apiJson('/api/leaderboard', {
     method: 'POST',
     body: JSON.stringify(params),
+  });
+}
+
+export async function startSurvivalRun(
+  battlegroundId: SurvivalBattlegroundId
+): Promise<SurvivalRunStartResponse> {
+  return withTransientRetry(
+    () =>
+      apiJson<SurvivalRunStartResponse>('/api/survival/start', {
+        method: 'POST',
+        body: JSON.stringify({ battlegroundId }),
+      }),
+    2
+  );
+}
+
+export async function completeSurvivalRun(params: {
+  idempotencyKey: string;
+  runId: string;
+  battlegroundId: SurvivalBattlegroundId;
+  won: boolean;
+  wavesCleared: number;
+  totalCalmed: number;
+  beastsCalmed: number;
+  heartsRemaining: number;
+  durationSec: number;
+}): Promise<SurvivalRunCompleteResponse> {
+  return apiJson<SurvivalRunCompleteResponse>('/api/survival/complete', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function submitSurvivalLeaderboardScore(params: {
+  battlegroundId: SurvivalBattlegroundId;
+  runId?: string;
+}): Promise<{ entry: LeaderboardEntry }> {
+  return apiJson('/api/leaderboard', {
+    method: 'POST',
+    body: JSON.stringify({
+      mode: 'survival',
+      levelId: params.battlegroundId,
+      runId: params.runId,
+    }),
   });
 }
 

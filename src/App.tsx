@@ -16,6 +16,8 @@ import {
   SettingsModal,
   SuiDiagnosticsModal,
 } from './components/modals/SuiAndSystemModals';
+import { CommunityHubScreen } from './components/screens/CommunityHubScreen';
+import { CtTranslatorScreen } from './components/screens/CtTranslatorScreen';
 import { FrostpeakFieldKitScreen } from './components/screens/FrostpeakFieldKitScreen';
 import { FrostpeakRescueEntryScreen } from './components/screens/FrostpeakRescueEntryScreen';
 import { FrostpeakRescueExpeditionScreen } from './components/screens/FrostpeakRescueExpeditionScreen';
@@ -23,13 +25,17 @@ import { GameScreen } from './components/screens/GameScreen';
 import { LoadingScreen } from './components/screens/LoadingScreen';
 import { LobbyScreen } from './components/screens/LobbyScreen';
 import { LoginScreen } from './components/screens/LoginScreen';
+import { MemeStudioScreen } from './components/screens/MemeStudioScreen';
 import { ModeSelectScreen } from './components/screens/ModeSelectScreen';
+import { SurvivalGameScreen, SurvivalSyncState } from './components/screens/SurvivalGameScreen';
+import { SurvivalSelectScreen } from './components/screens/SurvivalSelectScreen';
 import { WorldMapScreen } from './components/screens/WorldMapScreen';
 import { getLevelById, RESCUE_PRIMARY_LEVEL, STORY_PRIMARY_LEVEL } from './data/levels';
 import {
   ApiHttpError,
   claimServerDailyReward,
   claimServerPendingRewards,
+  completeSurvivalRun,
   confirmWalletSwitch,
   createIdempotencyKey,
   disconnectToFreshGuestSession,
@@ -41,6 +47,7 @@ import {
   requestWalletChallenge,
   saveRescueExpeditionPatch,
   startStoryRun,
+  startSurvivalRun,
   syncStoryComplete,
   unlockServerCosmetic,
   updateServerProfileName,
@@ -65,6 +72,7 @@ import {
   WalletAccountSummary,
 } from './types/rescue';
 import { ConfigStatusResponse } from './types/sui';
+import type { SurvivalBattlegroundId, SurvivalRunResult } from './types/survival';
 import { soundFx } from './utils/audio';
 
 export interface WalletSwitchPrompt {
@@ -119,6 +127,13 @@ function LofiQuestShell() {
     createIdempotencyKey('run')
   );
   const [runSyncStatus, setRunSyncStatus] = useState<RunSyncStatus>({ state: 'idle' });
+  const [survivalArenaId, setSurvivalArenaId] = useState<SurvivalBattlegroundId>('frostpeak_island');
+  const [survivalAttemptKey, setSurvivalAttemptKey] = useState(1);
+  const [survivalResult, setSurvivalResult] = useState<SurvivalRunResult | null>(null);
+  const [survivalSyncState, setSurvivalSyncState] = useState<SurvivalSyncState>({ state: 'idle' });
+  const [survivalIdempotencyKey, setSurvivalIdempotencyKey] = useState<string>(() =>
+    createIdempotencyKey('srv')
+  );
   const [zkLoginClientOnlyNotice, setZkLoginClientOnlyNotice] = useState<string | null>(null);
   const [pendingClaimContext, setPendingClaimContext] = useState<{
     returnScreen: ScreenId;
@@ -144,6 +159,13 @@ function LofiQuestShell() {
   } | null>(null);
   const storyRunStartPromiseRef = useRef<Promise<string | null> | null>(null);
   const activeStoryRunErrorRef = useRef<string | null>(null);
+  const activeSurvivalRunRef = useRef<{
+    runId: string;
+    battlegroundId: SurvivalBattlegroundId;
+    attemptKey: number;
+  } | null>(null);
+  const survivalRunStartPromiseRef = useRef<Promise<string | null> | null>(null);
+  const survivalRunStartErrorRef = useRef<string | null>(null);
 
   const initializeGuestSession = useCallback((): Promise<boolean> => {
     if (sessionInitPromiseRef.current) {
@@ -172,21 +194,10 @@ function LofiQuestShell() {
     return promise;
   }, []);
 
-  // Sync full audio preferences (master, music, SFX, and per-category gains)
+  // Sync audio preferences
   useEffect(() => {
-    soundFx.configure(profile.settings);
-  }, [profile.settings]);
-
-  // Sync adaptive background music theme with the active screen
-  useEffect(() => {
-    if (screen === 'gameplay' || screen === 'frostpeakExpedition') {
-      soundFx.setMusicTheme('adventure');
-    } else if (screen === 'communityHub' || screen === 'memeStudio' || screen === 'ctTranslator') {
-      soundFx.setMusicTheme('hub');
-    } else {
-      soundFx.setMusicTheme('menu');
-    }
-  }, [screen]);
+    soundFx.configure(profile.settings.soundEnabled, profile.settings.sfxVolume);
+  }, [profile.settings.soundEnabled, profile.settings.sfxVolume]);
 
   // Bootstrap server session (authoritative Coin ledger initialized at 0), fetch config status & check zkLogin redirect hash
   useEffect(() => {
@@ -296,6 +307,82 @@ function LofiQuestShell() {
     };
   }, [screen, activeLevel.id, activeLevel.mode, runAttemptKey, initializeGuestSession]);
 
+  // Issue a server-tracked Survival run whenever entering or restarting an arena
+  useEffect(() => {
+    if (screen !== 'survivalGameplay') {
+      activeSurvivalRunRef.current = null;
+      survivalRunStartErrorRef.current = null;
+      survivalRunStartPromiseRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    activeSurvivalRunRef.current = null;
+    survivalRunStartErrorRef.current = null;
+
+    let promise: Promise<string | null> | null = null;
+    promise = (async (): Promise<string | null> => {
+      try {
+        if (sessionInitPromiseRef.current) {
+          await sessionInitPromiseRef.current;
+        } else if (!hadAuthenticatedSessionRef.current) {
+          await initializeGuestSession();
+        }
+
+        let started: Awaited<ReturnType<typeof startSurvivalRun>>;
+        try {
+          started = await startSurvivalRun(survivalArenaId);
+        } catch (err) {
+          if (err instanceof ApiHttpError && err.status === 401) {
+            const ok = await initializeGuestSession();
+            if (!ok) throw err;
+            started = await startSurvivalRun(survivalArenaId);
+          } else {
+            throw err;
+          }
+        }
+
+        if (!cancelled) {
+          activeSurvivalRunRef.current = {
+            runId: started.runId,
+            battlegroundId: started.battlegroundId,
+            attemptKey: survivalAttemptKey,
+          };
+          survivalRunStartErrorRef.current = null;
+        }
+        return started.runId;
+      } catch (err) {
+        if (!cancelled) {
+          activeSurvivalRunRef.current = null;
+          survivalRunStartErrorRef.current =
+            err instanceof Error
+              ? err.message
+              : 'Survival server tracking failed to start for this run.';
+        }
+        return null;
+      } finally {
+        if (survivalRunStartPromiseRef.current === promise) {
+          survivalRunStartPromiseRef.current = null;
+        }
+      }
+    })();
+
+    survivalRunStartPromiseRef.current = promise;
+    return () => {
+      cancelled = true;
+    };
+  }, [screen, survivalArenaId, survivalAttemptKey, initializeGuestSession]);
+
+  // Keep local UI display aware if dApp Kit already holds a verified wallet session address;
+  // never auto-bind an unverified address to a different server record without personal message signature.
+  useEffect(() => {
+    if (walletConn.isConnected && walletConn.account?.address) {
+      const addr = walletConn.account.address.toLowerCase();
+      if (profile.walletAddress && profile.walletAddress.toLowerCase() === addr && profile.authProvider === 'wallet') {
+        return;
+      }
+    }
+  }, [walletConn.isConnected, walletConn.account?.address, profile.walletAddress, profile.authProvider]);
 
   // Fetch live onchain SUI balance whenever an active Sui/zkLogin address exists
   useEffect(() => {
@@ -557,6 +644,89 @@ function LofiQuestShell() {
     if (!lastResult) return;
     void performStorySync(lastResult, activeRunIdempotencyKey);
   }, [lastResult, activeRunIdempotencyKey, performStorySync]);
+
+  const performSurvivalSync = useCallback(
+    async (res: SurvivalRunResult, idemKey: string) => {
+      setSurvivalSyncState({ state: 'syncing' });
+      try {
+        if (sessionInitPromiseRef.current) {
+          await sessionInitPromiseRef.current;
+        }
+        if (survivalRunStartPromiseRef.current) {
+          await survivalRunStartPromiseRef.current;
+        }
+
+        const tracked = activeSurvivalRunRef.current;
+        if (!tracked || tracked.battlegroundId !== res.battlegroundId) {
+          throw new Error(
+            survivalRunStartErrorRef.current ||
+              'Survival server run was unavailable when the arena launched. Restart to record rewards.'
+          );
+        }
+
+        const completed = await completeSurvivalRun({
+          idempotencyKey: idemKey,
+          runId: tracked.runId,
+          battlegroundId: res.battlegroundId,
+          won: res.won,
+          wavesCleared: res.wavesCleared,
+          totalCalmed: res.totalCalmed,
+          beastsCalmed: res.beastsCalmed,
+          heartsRemaining: res.heartsRemaining,
+          durationSec: res.durationSec,
+        });
+
+        hadAuthenticatedSessionRef.current = true;
+        setRescueState(completed.player.rescue);
+        setProfile((prev) => mergeServerSnapshotIntoProfile(prev, completed.player));
+
+        if (completed.status === 'pending_auth') {
+          setSurvivalSyncState({
+            state: 'pending_claim',
+            runId: completed.runId,
+            coinsPending: completed.coinsPending ?? 0,
+            xpPending: completed.xpPending ?? 0,
+          });
+        } else {
+          setSurvivalSyncState({
+            state: 'synced',
+            runId: completed.runId,
+            coinsGranted: completed.coinsGranted,
+            xpGranted: completed.xpGranted,
+          });
+        }
+      } catch (err) {
+        setSurvivalSyncState({
+          state: 'error',
+          message:
+            err instanceof Error ? err.message : 'Unable to save Survival run rewards.',
+        });
+      }
+    },
+    []
+  );
+
+  const handleSurvivalRunComplete = useCallback(
+    (res: SurvivalRunResult) => {
+      setSurvivalResult(res);
+      void performSurvivalSync(res, survivalIdempotencyKey);
+    },
+    [performSurvivalSync, survivalIdempotencyKey]
+  );
+
+  const handleRetrySurvivalSync = useCallback(() => {
+    if (!survivalResult) return;
+    void performSurvivalSync(survivalResult, survivalIdempotencyKey);
+  }, [performSurvivalSync, survivalIdempotencyKey, survivalResult]);
+
+  const handleStartSurvivalArena = useCallback((arenaId: SurvivalBattlegroundId) => {
+    setSurvivalArenaId(arenaId);
+    setSurvivalResult(null);
+    setSurvivalSyncState({ state: 'idle' });
+    setSurvivalIdempotencyKey(createIdempotencyKey('srv'));
+    setSurvivalAttemptKey((k) => k + 1);
+    setScreen('survivalGameplay');
+  }, []);
 
   const handleStartClaimRewards = useCallback(
     (fromResultsModal = false) => {
@@ -936,6 +1106,7 @@ function LofiQuestShell() {
             onRename={handleRename}
             onStartAdventure={() => setScreen('modeSelect')}
             onOpenWorldMap={() => handleOpenWorldMap('lobby')}
+            onOpenCommunityHub={() => setScreen('communityHub')}
             onOpenMarketplace={() => setActiveModal('marketplace')}
             onOpenInventory={() => setActiveModal('inventory')}
             onOpenLeaderboard={() => setActiveModal('leaderboard')}
@@ -956,13 +1127,96 @@ function LofiQuestShell() {
           onRename={handleRename}
           onSelectMode={handleStartMode}
           onOpenFrostpeakRescue={handleOpenFrostpeakRescue}
+          onOpenSurvivalMode={() => setScreen('survivalSelect')}
           onBackToLobby={() => setScreen('lobby')}
           onOpenIslandSelect={() => handleOpenWorldMap('modeSelect')}
+          onOpenCommunityHub={() => setScreen('communityHub')}
           onOpenLeaderboard={() => setActiveModal('leaderboard')}
           onOpenRewards={() => setActiveModal('rewards')}
           onOpenMarketplace={() => setActiveModal('marketplace')}
           onOpenSettings={() => setActiveModal('settings')}
           onOpenAccountUpgrade={() => setActiveModal('accountLink')}
+        />
+      )}
+
+      {screen === 'survivalSelect' && (
+        <SurvivalSelectScreen
+          profile={profile}
+          liveSuiBalance={liveSuiBalance}
+          onRename={handleRename}
+          onStartBattleground={handleStartSurvivalArena}
+          onOpenLeaderboard={() => setActiveModal('leaderboard')}
+          onOpenSettings={() => setActiveModal('settings')}
+          onOpenMarketplace={() => setActiveModal('marketplace')}
+          onOpenRewards={() => setActiveModal('rewards')}
+          onOpenAccountUpgrade={() => setActiveModal('accountLink')}
+          onBack={() => setScreen('modeSelect')}
+        />
+      )}
+
+      {screen === 'survivalGameplay' && (
+        <SurvivalGameScreen
+          profile={profile}
+          battlegroundId={survivalArenaId}
+          runAttemptKey={survivalAttemptKey}
+          syncState={survivalSyncState}
+          result={survivalResult}
+          onRunComplete={handleSurvivalRunComplete}
+          onClaimRewards={() => handleStartClaimRewards(false)}
+          onRetrySync={handleRetrySurvivalSync}
+          onRestart={() => handleStartSurvivalArena(survivalArenaId)}
+          onChangeArena={() => {
+            setSurvivalResult(null);
+            setSurvivalSyncState({ state: 'idle' });
+            setScreen('survivalSelect');
+          }}
+          onReturnLobby={() => {
+            setSurvivalResult(null);
+            setSurvivalSyncState({ state: 'idle' });
+            setScreen('lobby');
+          }}
+          onOpenSettings={() => setActiveModal('settings')}
+        />
+      )}
+
+      {screen === 'communityHub' && (
+        <CommunityHubScreen
+          profile={profile}
+          liveSuiBalance={liveSuiBalance}
+          onRename={handleRename}
+          onOpenMemeStudio={() => setScreen('memeStudio')}
+          onOpenCtTranslator={() => setScreen('ctTranslator')}
+          onOpenSettings={() => setActiveModal('settings')}
+          onOpenMarketplace={() => setActiveModal('marketplace')}
+          onOpenRewards={() => setActiveModal('rewards')}
+          onOpenAccountUpgrade={() => setActiveModal('accountLink')}
+          onBack={() => setScreen('lobby')}
+        />
+      )}
+
+      {screen === 'memeStudio' && (
+        <MemeStudioScreen
+          profile={profile}
+          liveSuiBalance={liveSuiBalance}
+          onRename={handleRename}
+          onOpenSettings={() => setActiveModal('settings')}
+          onOpenMarketplace={() => setActiveModal('marketplace')}
+          onOpenRewards={() => setActiveModal('rewards')}
+          onOpenAccountUpgrade={() => setActiveModal('accountLink')}
+          onBackToHub={() => setScreen('communityHub')}
+        />
+      )}
+
+      {screen === 'ctTranslator' && (
+        <CtTranslatorScreen
+          profile={profile}
+          liveSuiBalance={liveSuiBalance}
+          onRename={handleRename}
+          onOpenSettings={() => setActiveModal('settings')}
+          onOpenMarketplace={() => setActiveModal('marketplace')}
+          onOpenRewards={() => setActiveModal('rewards')}
+          onOpenAccountUpgrade={() => setActiveModal('accountLink')}
+          onBackToHub={() => setScreen('communityHub')}
         />
       )}
 

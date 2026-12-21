@@ -26,7 +26,7 @@ interface StoredLeaderboardEntry {
   id: string;
   runId?: string;
   playerName: string;
-  mode: 'story' | 'rescue';
+  mode: 'story' | 'rescue' | 'survival';
   levelId: string;
   score: number;
   durationSec: number;
@@ -555,10 +555,55 @@ export function createRescueRouter(
     }
   });
 
+  /* ------------------------------------------------------------------ */
+  /* SURVIVAL MODE RUNS                                                 */
+  /* ------------------------------------------------------------------ */
+  router.post('/survival/start', rateLimit('survival_start', 30, 60_000), async (req, res) => {
+    try {
+      const pid = requirePlayerId(req);
+      const session = await service.getPlayerSession(pid);
+      if (!session) {
+        throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const started = await service.startSurvivalRun(pid, String(body?.battlegroundId ?? ''));
+      res.status(201).json(started);
+    } catch (err) {
+      sendServiceError(res, err);
+    }
+  });
+
+  router.post('/survival/complete', rateLimit('survival_complete', 30, 60_000), async (req, res) => {
+    try {
+      const pid = requirePlayerId(req);
+      const session = await service.getPlayerSession(pid);
+      if (!session) {
+        throw createStorageError('No active authenticated player session.', 401, 'UNAUTHENTICATED');
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const completed = await service.completeSurvivalRun(pid, {
+        idempotencyKey: String(body?.idempotencyKey ?? ''),
+        runId: String(body?.runId ?? ''),
+        battlegroundId: String(body?.battlegroundId ?? '') as Parameters<
+          RescueService['completeSurvivalRun']
+        >[1]['battlegroundId'],
+        won: Boolean(body?.won),
+        wavesCleared: Number(body?.wavesCleared ?? 0),
+        totalCalmed: Number(body?.totalCalmed ?? 0),
+        beastsCalmed: Number(body?.beastsCalmed ?? 0),
+        heartsRemaining: Number(body?.heartsRemaining ?? 0),
+        durationSec: Number(body?.durationSec ?? 0),
+      });
+      res.json(completed);
+    } catch (err) {
+      sendServiceError(res, err);
+    }
+  });
+
   router.get('/leaderboard', (req, res) => {
     const modeFilter = req.query.mode;
     const filtered =
-      modeFilter === 'story' || modeFilter === 'rescue'
+      modeFilter === 'story' || modeFilter === 'rescue' || modeFilter === 'survival'
         ? leaderboardEntries.filter((entry) => entry.mode === modeFilter)
         : leaderboardEntries;
     res.json({
@@ -577,18 +622,24 @@ export function createRescueRouter(
       const levelId = typeof body?.levelId === 'string' ? body.levelId.trim().slice(0, 40) : '';
       const runId = typeof body?.runId === 'string' ? body.runId.trim().slice(0, 80) : undefined;
 
-      if (mode !== 'story' && mode !== 'rescue') {
+      if (mode !== 'story' && mode !== 'rescue' && mode !== 'survival') {
         throw createStorageError('Invalid mode.', 400, 'INVALID_MODE');
       }
       if (!levelId || !/^[a-z0-9_-]+$/i.test(levelId)) {
         throw createStorageError('Invalid levelId.', 400, 'INVALID_LEVEL');
       }
 
-      const verified = await service.consumeVerifiedLeaderboardRun(pid, {
-        levelId,
-        mode,
-        runId,
-      });
+      const verified =
+        mode === 'survival'
+          ? await service.consumeVerifiedSurvivalLeaderboardRun(pid, {
+              battlegroundId: levelId,
+              runId,
+            })
+          : await service.consumeVerifiedLeaderboardRun(pid, {
+              levelId,
+              mode,
+              runId,
+            });
 
       if (leaderboardEntries.some((existing) => existing.runId && existing.runId === verified.runId)) {
         throw createStorageError(

@@ -13,7 +13,9 @@ export type ScreenId =
   | 'communityHub'
   | 'memeStudio'
   | 'ctTranslator'
-  | 'settings';
+  | 'settings'
+  | 'survivalSelect'
+  | 'survivalGameplay';
 
 export type GameMode = 'story' | 'rescue';
 
@@ -123,7 +125,7 @@ export interface RunSyncStatus {
 export interface LeaderboardEntry {
   id: string;
   playerName: string;
-  mode: GameMode;
+  mode: GameMode | 'survival';
   levelId: string;
   score: number;
   durationSec: number;

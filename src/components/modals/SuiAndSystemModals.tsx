@@ -224,11 +224,11 @@ export function MarketplaceModal({
 /* 2. LEADERBOARD MODAL (Backed by /api/leaderboard)                  */
 /* ------------------------------------------------------------------ */
 export function LeaderboardModal({ onClose }: { onClose: () => void }) {
-  const [modeFilter, setModeFilter] = useState<'all' | 'story' | 'rescue'>('all');
+  const [modeFilter, setModeFilter] = useState<'all' | 'story' | 'rescue' | 'survival'>('all');
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchBoard = async (mode: 'all' | 'story' | 'rescue') => {
+  const fetchBoard = async (mode: 'all' | 'story' | 'rescue' | 'survival') => {
     setLoading(true);
     try {
       const qs = mode === 'all' ? '' : `?mode=${mode}`;
@@ -271,9 +271,9 @@ export function LeaderboardModal({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex gap-1.5">
-            {(['all', 'story', 'rescue'] as const).map((m) => (
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex gap-1.5 flex-wrap">
+            {(['all', 'story', 'rescue', 'survival'] as const).map((m) => (
               <button
                 key={m}
                 type="button"

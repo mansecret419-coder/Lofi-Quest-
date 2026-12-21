@@ -10,10 +10,32 @@ import {
 
 export type CoinLedgerReason =
   | 'story_complete'
+  | 'survival_complete'
   | 'daily_reward'
   | 'cosmetic_unlock'
   | 'rescue_entry_purchase'
   | 'rescue_reward';
+
+export interface ActiveSurvivalRunRecord {
+  runId: string;
+  battlegroundId: 'frostpeak_island' | 'frozen_tundra' | 'frostfall';
+  startedAt: string;
+  startedAtMs: number;
+  expiresAtMs: number;
+}
+
+export interface VerifiedSurvivalRunSummary {
+  runId: string;
+  battlegroundId: 'frostpeak_island' | 'frozen_tundra' | 'frostfall';
+  wavesCleared: number;
+  totalCalmed: number;
+  beastsCalmed: number;
+  coins: number;
+  durationSec: number;
+  score: number;
+  completedAt: string;
+  submittedToLeaderboard?: boolean;
+}
 
 export interface CoinLedgerEntry {
   entryId: string;
@@ -39,6 +61,12 @@ export interface PlayerServerRecord extends PlayerServerSnapshot {
   completedStoryRunIds?: string[];
   /** Most recent server-verified winning run per levelId for authenticated leaderboard posting. */
   lastVerifiedRunsByLevel?: Record<string, VerifiedStoryRunSummary>;
+  /** Server-issued active Survival run awaiting completion. */
+  activeSurvivalRun?: ActiveSurvivalRunRecord | null;
+  /** Recent completed Survival run IDs to guarantee one-time consumption. */
+  completedSurvivalRunIds?: string[];
+  /** Most recent server-verified Survival run per battlegroundId for leaderboard posting. */
+  lastVerifiedSurvivalByArena?: Record<string, VerifiedSurvivalRunSummary>;
   /** Bounded ring of recently processed idempotency keys to prevent duplicate credits/deductions. */
   processedIdempotencyKeys: string[];
   /** Bounded audit trail of Coin ledger changes for this player. */
