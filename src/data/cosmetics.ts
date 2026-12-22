@@ -1,5 +1,5 @@
-import type { PlayerCosmetic } from '../types/game.ts';
-import type { KioskListingItem } from '../types/sui.ts';
+import { PlayerCosmetic } from '../types/game';
+import { KioskListingItem } from '../types/sui';
 
 export const COSMETIC_CATALOG: PlayerCosmetic[] = [
   {

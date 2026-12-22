@@ -26,65 +26,32 @@ export const LOFI_UI_ASSET_URLS: Record<LofiPoseKey, string> = {
 };
 
 export interface LofiFrameSpec {
-  frameIndex: number;
   rawKey: string;
   textureKey: string;
   url: string;
 }
 
 export const LOFI_GAMEPLAY_FRAMES: LofiFrameSpec[] = [
-  { frameIndex: 0, rawKey: 'lofi-raw-idle-0', textureKey: 'lofi-idle-0', url: '/assets/lofi/idle-0.png' },
-  { frameIndex: 1, rawKey: 'lofi-raw-idle-1', textureKey: 'lofi-idle-1', url: '/assets/lofi/idle-1.png' },
-  { frameIndex: 2, rawKey: 'lofi-raw-idle-2', textureKey: 'lofi-idle-2', url: '/assets/lofi/idle-2.png' },
-  { frameIndex: 3, rawKey: 'lofi-raw-idle-3', textureKey: 'lofi-idle-3', url: '/assets/lofi/idle-3.png' },
-  { frameIndex: 4, rawKey: 'lofi-raw-run-0', textureKey: 'lofi-run-0', url: '/assets/lofi/run-0.png' },
-  { frameIndex: 5, rawKey: 'lofi-raw-run-1', textureKey: 'lofi-run-1', url: '/assets/lofi/run-1.png' },
-  { frameIndex: 6, rawKey: 'lofi-raw-run-2', textureKey: 'lofi-run-2', url: '/assets/lofi/run-2.png' },
-  { frameIndex: 7, rawKey: 'lofi-raw-run-3', textureKey: 'lofi-run-3', url: '/assets/lofi/run-3.png' },
-  { frameIndex: 8, rawKey: 'lofi-raw-jump-0', textureKey: 'lofi-jump-0', url: '/assets/lofi/jump-0.png' },
-  { frameIndex: 9, rawKey: 'lofi-raw-jump-1', textureKey: 'lofi-jump-1', url: '/assets/lofi/jump-1.png' },
-  { frameIndex: 10, rawKey: 'lofi-raw-jump-2', textureKey: 'lofi-jump-2', url: '/assets/lofi/jump-2.png' },
-  { frameIndex: 11, rawKey: 'lofi-raw-fall-0', textureKey: 'lofi-fall-0', url: '/assets/lofi/fall-0.png' },
-  { frameIndex: 12, rawKey: 'lofi-raw-fall-1', textureKey: 'lofi-fall-1', url: '/assets/lofi/fall-1.png' },
-  { frameIndex: 13, rawKey: 'lofi-raw-land', textureKey: 'lofi-land', url: '/assets/lofi/land.png' },
-  { frameIndex: 14, rawKey: 'lofi-raw-hurt', textureKey: 'lofi-hurt', url: '/assets/lofi/hurt.png' },
-  { frameIndex: 15, rawKey: 'lofi-raw-celebrate', textureKey: 'lofi-celebrate', url: '/assets/lofi/celebrate.png' },
-];
-
-export type LofiAnimationKey =
-  | 'lofi-idle'
-  | 'lofi-run'
-  | 'lofi-jump'
-  | 'lofi-fall'
-  | 'lofi-land'
-  | 'lofi-hurt'
-  | 'lofi-celebrate';
-
-export interface LofiAnimationSpec {
-  key: LofiAnimationKey;
-  frames: number[];
-  frameRate: number;
-  repeat: number;
-}
-
-export const LOFI_SPRITESHEET_KEY = 'lofi-sheet';
-export const LOFI_FRAME_SIZE = 200;
-export const LOFI_SHEET_COLS = 4;
-export const LOFI_SHEET_ROWS = 4;
-
-export const LOFI_ANIMATIONS: LofiAnimationSpec[] = [
-  { key: 'lofi-idle', frames: [0, 1, 2, 3], frameRate: 6, repeat: -1 },
-  { key: 'lofi-run', frames: [4, 5, 6, 7], frameRate: 11, repeat: -1 },
-  { key: 'lofi-jump', frames: [8, 9, 10], frameRate: 12, repeat: 0 },
-  { key: 'lofi-fall', frames: [11, 12], frameRate: 8, repeat: -1 },
-  { key: 'lofi-land', frames: [13], frameRate: 10, repeat: 0 },
-  { key: 'lofi-hurt', frames: [14], frameRate: 10, repeat: 0 },
-  { key: 'lofi-celebrate', frames: [15], frameRate: 10, repeat: 0 },
+  { rawKey: 'lofi-raw-idle-0', textureKey: 'lofi-idle-0', url: '/assets/lofi/idle-0.png' },
+  { rawKey: 'lofi-raw-idle-1', textureKey: 'lofi-idle-1', url: '/assets/lofi/idle-1.png' },
+  { rawKey: 'lofi-raw-idle-2', textureKey: 'lofi-idle-2', url: '/assets/lofi/idle-2.png' },
+  { rawKey: 'lofi-raw-idle-3', textureKey: 'lofi-idle-3', url: '/assets/lofi/idle-3.png' },
+  { rawKey: 'lofi-raw-run-0', textureKey: 'lofi-run-0', url: '/assets/lofi/run-0.png' },
+  { rawKey: 'lofi-raw-run-1', textureKey: 'lofi-run-1', url: '/assets/lofi/run-1.png' },
+  { rawKey: 'lofi-raw-run-2', textureKey: 'lofi-run-2', url: '/assets/lofi/run-2.png' },
+  { rawKey: 'lofi-raw-run-3', textureKey: 'lofi-run-3', url: '/assets/lofi/run-3.png' },
+  { rawKey: 'lofi-raw-jump-0', textureKey: 'lofi-jump-0', url: '/assets/lofi/jump-0.png' },
+  { rawKey: 'lofi-raw-jump-1', textureKey: 'lofi-jump-1', url: '/assets/lofi/jump-1.png' },
+  { rawKey: 'lofi-raw-jump-2', textureKey: 'lofi-jump-2', url: '/assets/lofi/jump-2.png' },
+  { rawKey: 'lofi-raw-fall-0', textureKey: 'lofi-fall-0', url: '/assets/lofi/fall-0.png' },
+  { rawKey: 'lofi-raw-fall-1', textureKey: 'lofi-fall-1', url: '/assets/lofi/fall-1.png' },
+  { rawKey: 'lofi-raw-land', textureKey: 'lofi-land', url: '/assets/lofi/land.png' },
+  { rawKey: 'lofi-raw-hurt', textureKey: 'lofi-hurt', url: '/assets/lofi/hurt.png' },
+  { rawKey: 'lofi-raw-celebrate', textureKey: 'lofi-celebrate', url: '/assets/lofi/celebrate.png' },
 ];
 
 export const CLASSIC_SCARF_COLOR = '#1b64b8';
 
-const MAX_RECOLOR_CACHE_ENTRIES = 64;
 const imageLoadCache = new Map<string, Promise<HTMLImageElement>>();
 const recoloredDataUrlCache = new Map<string, string>();
 
@@ -109,10 +76,7 @@ export function loadLofiImage(url: string): Promise<HTMLImageElement> {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
-    img.onerror = (err) => {
-      imageLoadCache.delete(url);
-      reject(err);
-    };
+    img.onerror = (err) => reject(err);
     img.src = url;
   });
   imageLoadCache.set(url, promise);
@@ -299,12 +263,6 @@ export async function getRecoloredLofiDataUrl(
   const isAvatar = pose === 'avatar' || pose === 'avatarHappy' || pose === 'avatarHurt';
   drawRecoloredLofiToCanvas(img, ctx, targetHex, { isAvatar });
   const dataUrl = canvas.toDataURL('image/png');
-  if (recoloredDataUrlCache.size >= MAX_RECOLOR_CACHE_ENTRIES) {
-    const oldestKey = recoloredDataUrlCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      recoloredDataUrlCache.delete(oldestKey);
-    }
-  }
   recoloredDataUrlCache.set(cacheKey, dataUrl);
   return dataUrl;
 }

@@ -1,17 +1,17 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Backpack,
   CalendarDays,
   ChevronRight,
   Gift,
   Home,
-  Map,
   Palette,
   Play,
   Settings,
   ShoppingBag,
   Trophy,
   Users,
+  X,
 } from 'lucide-react';
 import { COSMETIC_CATALOG } from '../../data/cosmetics';
 import { PlayerProfile } from '../../types/game';
@@ -24,16 +24,8 @@ const STORY_BG = '/src/assets/images/story_day_backdrop_1796431188511.jpg';
 interface LobbyScreenProps {
   profile: PlayerProfile;
   liveSuiBalance: string | null;
-  pendingStoryRewardsCount?: number;
-  pendingCoins?: number;
-  pendingXp?: number;
-  claimingPending?: boolean;
-  claimRetryNeeded?: boolean;
-  onClaimPendingRewards?: () => void;
   onRename: (name: string) => void;
   onStartAdventure: () => void;
-  onOpenWorldMap: () => void;
-  onOpenCommunityHub?: () => void;
   onOpenMarketplace: () => void;
   onOpenInventory: () => void;
   onOpenLeaderboard: () => void;
@@ -46,16 +38,8 @@ interface LobbyScreenProps {
 export function LobbyScreen({
   profile,
   liveSuiBalance,
-  pendingStoryRewardsCount = 0,
-  pendingCoins = 0,
-  pendingXp = 0,
-  claimingPending = false,
-  claimRetryNeeded = false,
-  onClaimPendingRewards,
   onRename,
   onStartAdventure,
-  onOpenWorldMap,
-  onOpenCommunityHub,
   onOpenMarketplace,
   onOpenInventory,
   onOpenLeaderboard,
@@ -64,6 +48,7 @@ export function LobbyScreen({
   onOpenCustomize,
   onOpenAccountUpgrade,
 }: LobbyScreenProps) {
+  const [communityOpen, setCommunityOpen] = useState(false);
 
   const equippedSkin =
     COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
@@ -95,42 +80,16 @@ export function LobbyScreen({
         {/* Left Navigation Stack (Desktop & Landscape Side Column) */}
         <nav
           aria-label="Lobby navigation"
-          className="hidden sm:flex flex-col gap-1 md:gap-1.5 w-36 md:w-48 shrink-0"
+          className="hidden sm:flex flex-col gap-1 md:gap-2 w-32 md:w-44 shrink-0"
         >
           <button
             type="button"
             onClick={() => soundFx.click()}
-            className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 font-black text-[11px] md:text-sm border-2 border-[#0b1c36] shadow-md whitespace-nowrap"
+            className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 font-black text-[11px] md:text-sm border-2 border-[#0b1c36] shadow-md"
           >
             <Home className="w-3.5 h-3.5 md:w-4 md:h-4 stroke-[2.5] shrink-0" />
-            <span>HOME</span>
+            HOME
           </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.click();
-              onOpenWorldMap();
-            }}
-            className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-sky-400/50 shadow-md transition-colors whitespace-nowrap"
-          >
-            <Map className="w-3.5 h-3.5 md:w-4 md:h-4 text-cyan-300 shrink-0" />
-            <span>WORLD MAP</span>
-          </button>
-
-          {onOpenCommunityHub && (
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.click();
-                onOpenCommunityHub();
-              }}
-              className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-amber-300/70 shadow-md transition-colors whitespace-nowrap"
-            >
-              <Users className="w-3.5 h-3.5 md:w-4 md:h-4 text-amber-300 shrink-0" />
-              <span>COMMUNITY HUB</span>
-            </button>
-          )}
 
           <button
             type="button"
@@ -138,7 +97,7 @@ export function LobbyScreen({
               soundFx.click();
               onOpenMarketplace();
             }}
-            className="relative flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-sky-400/50 shadow-md transition-colors whitespace-nowrap"
+            className="relative flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2.5 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-sky-400/50 shadow-md transition-colors"
           >
             <ShoppingBag className="w-3.5 h-3.5 md:w-4 md:h-4 text-sky-300 shrink-0" />
             <span className="truncate">MARKETPLACE</span>
@@ -153,10 +112,10 @@ export function LobbyScreen({
               soundFx.click();
               onOpenInventory();
             }}
-            className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-sky-400/50 shadow-md transition-colors whitespace-nowrap"
+            className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2.5 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-sky-400/50 shadow-md transition-colors"
           >
             <Backpack className="w-3.5 h-3.5 md:w-4 md:h-4 text-amber-300 shrink-0" />
-            <span>INVENTORY</span>
+            INVENTORY
           </button>
 
           <button
@@ -165,10 +124,10 @@ export function LobbyScreen({
               soundFx.click();
               onOpenLeaderboard();
             }}
-            className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-sky-400/50 shadow-md transition-colors whitespace-nowrap"
+            className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2.5 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-sky-400/50 shadow-md transition-colors"
           >
             <Trophy className="w-3.5 h-3.5 md:w-4 md:h-4 text-yellow-300 shrink-0" />
-            <span>LEADERBOARD</span>
+            LEADERBOARD
           </button>
 
           <button
@@ -177,10 +136,10 @@ export function LobbyScreen({
               soundFx.click();
               onOpenSettings();
             }}
-            className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-sky-400/50 shadow-md transition-colors whitespace-nowrap"
+            className="flex items-center gap-2 md:gap-2.5 px-2.5 md:px-3.5 py-1.5 md:py-2.5 rounded-xl bg-[#0b1d3a]/90 hover:bg-[#132c54] text-white font-extrabold text-[11px] md:text-sm border-2 border-sky-400/50 shadow-md transition-colors"
           >
             <Settings className="w-3.5 h-3.5 md:w-4 md:h-4 text-sky-200 shrink-0" />
-            <span>SETTINGS</span>
+            SETTINGS
           </button>
         </nav>
 
@@ -214,61 +173,10 @@ export function LobbyScreen({
           <span className="mt-1 text-[10px] md:text-xs font-extrabold text-amber-200 text-stroke-dark tracking-wide">
             Choose Story or Rescue Mode
           </span>
-
-          {pendingStoryRewardsCount > 0 && onClaimPendingRewards && (
-            <button
-              type="button"
-              disabled={claimingPending}
-              onClick={() => {
-                soundFx.click();
-                onClaimPendingRewards();
-              }}
-              className={`mt-1.5 px-3 py-1.5 rounded-xl border-2 border-[#0b1c36] text-[11px] md:text-xs font-black text-slate-950 shadow-lg flex items-center gap-1.5 disabled:opacity-70 ${
-                claimRetryNeeded
-                  ? 'bg-amber-300 hover:bg-amber-200'
-                  : 'bg-amber-400/95 hover:bg-amber-300'
-              }`}
-            >
-              <Gift className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {claimingPending
-                  ? `Claiming ${pendingStoryRewardsCount} Pending Quest${pendingStoryRewardsCount === 1 ? '' : 's'}...`
-                  : claimRetryNeeded
-                  ? `Retry Claim +${pendingCoins} Coins • +${pendingXp} XP (${pendingStoryRewardsCount} Pending)`
-                  : `Claim +${pendingCoins} Coins • +${pendingXp} XP (${pendingStoryRewardsCount} Pending)`}
-              </span>
-            </button>
-          )}
         </div>
 
         {/* Mobile Portrait Compact Quick-Nav + Rewards Grid (< sm) */}
         <div className="grid grid-cols-2 gap-2 w-full max-w-sm sm:hidden">
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.click();
-              onOpenWorldMap();
-            }}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-gradient-to-r from-sky-500/30 to-cyan-500/25 text-white font-extrabold text-xs border-2 border-cyan-300/70"
-          >
-            <Map className="w-4 h-4 text-cyan-300 shrink-0" />
-            <span className="truncate">WORLD MAP</span>
-          </button>
-
-          {onOpenCommunityHub && (
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.click();
-                onOpenCommunityHub();
-              }}
-              className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-cyan-500/20 text-white font-extrabold text-xs border-2 border-amber-300/75"
-            >
-              <Users className="w-4 h-4 text-amber-300 shrink-0" />
-              <span className="truncate">COMMUNITY</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => {
@@ -454,22 +362,58 @@ export function LobbyScreen({
           </div>
         </div>
 
-        {/* Bottom-Right Community Hub Entry */}
-        {onOpenCommunityHub && (
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.click();
-              onOpenCommunityHub();
-            }}
-            className="hidden sm:flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl bg-[#0b1d3a]/92 border-2 border-amber-300/55 hover:border-cyan-300 text-xs font-extrabold text-sky-100 shadow-md transition-colors whitespace-nowrap"
-          >
-            <Users className="w-4 h-4 text-amber-300" />
-            <span>Lofi&apos;s Community Hub</span>
-            <ChevronRight className="w-4 h-4 text-sky-300" />
-          </button>
-        )}
+        {/* Bottom-Right Community Pill */}
+        <button
+          type="button"
+          onClick={() => {
+            soundFx.click();
+            setCommunityOpen(true);
+          }}
+          className="hidden sm:flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl bg-[#0b1d3a]/88 border border-sky-400/45 hover:border-cyan-300 text-xs font-extrabold text-sky-100 shadow-md"
+        >
+          <Users className="w-4 h-4 text-cyan-300" />
+          <span>Join the Lofi Community!</span>
+          <ChevronRight className="w-4 h-4 text-sky-300" />
+        </button>
       </div>
+
+      {/* Community Hub Dialog (in-app, never window.open) */}
+      {communityOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="navy-panel rounded-2xl max-w-md w-full p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-display text-xl font-bold text-white">Lofi Community Hub</h2>
+              <button
+                type="button"
+                onClick={() => setCommunityOpen(false)}
+                aria-label="Close community modal"
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-sky-100/80 mb-4 leading-relaxed">
+              Connect with fellow Yeti Explorers across Frostpeak Valley &amp; Moonlit Ruins, track seasonal challenges, and check upcoming Sui Kiosk drops.
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 text-xs font-bold">
+              {[
+                { label: 'Discord Guild', handle: 'discord.gg/lofiquest' },
+                { label: 'X / Updates', handle: '@LofiQuestGame' },
+                { label: 'YouTube Guides', handle: 'youtube.com/@LofiQuest' },
+                { label: 'Sui Ecosystem Portal', handle: 'sui.io/ecosystem' },
+              ].map((channel) => (
+                <div
+                  key={channel.label}
+                  className="rounded-xl bg-[#071326] border border-sky-400/35 p-3"
+                >
+                  <div className="text-cyan-300 font-extrabold">{channel.label}</div>
+                  <div className="text-sky-100/80 font-mono-num mt-1 select-all">{channel.handle}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
 import {
   ArrowLeft,
@@ -32,13 +32,6 @@ interface GameScreenProps {
   onOpenSettings: () => void;
 }
 
-const EMPTY_TOUCH_STATE: TouchInputState = {
-  left: false,
-  right: false,
-  jump: false,
-  interact: false,
-};
-
 export function GameScreen({
   profile,
   level,
@@ -51,27 +44,13 @@ export function GameScreen({
 }: GameScreenProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<BasePlatformScene | null>(null);
-  const onRunCompleteRef = useRef(onRunComplete);
-  onRunCompleteRef.current = onRunComplete;
-
-  const touchInputRef = useRef<TouchInputState>({ ...EMPTY_TOUCH_STATE });
-  const activePointersRef = useRef<Record<keyof TouchInputState, Set<number>>>({
-    left: new Set(),
-    right: new Set(),
-    jump: new Set(),
-    interact: new Set(),
-  });
-  const activeTouchesRef = useRef<Record<keyof TouchInputState, Set<number>>>({
-    left: new Set(),
-    right: new Set(),
-    jump: new Set(),
-    interact: new Set(),
+  const touchInputRef = useRef<TouchInputState>({
+    left: false,
+    right: false,
+    jump: false,
+    interact: false,
   });
 
-  const helpTriggeredByTouchRef = useRef(false);
-  const helpTouchResetTimerRef = useRef<number | null>(null);
-
-  const [pressedControls, setPressedControls] = useState<TouchInputState>({ ...EMPTY_TOUCH_STATE });
   const [hud, setHud] = useState<HudSnapshot>({
     hearts: 3,
     maxHearts: 3,
@@ -86,92 +65,36 @@ export function GameScreen({
     paused: false,
   });
   const [paused, setPaused] = useState(false);
+  const [introOpen, setIntroOpen] = useState(level.mode === 'story');
 
   const skin =
     COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
 
-  const clearHelpTouchResetTimer = useCallback(() => {
-    if (helpTouchResetTimerRef.current !== null) {
-      window.clearTimeout(helpTouchResetTimerRef.current);
-      helpTouchResetTimerRef.current = null;
-    }
-  }, []);
-
-  const scheduleHelpTouchReset = useCallback(() => {
-    clearHelpTouchResetTimer();
-    helpTouchResetTimerRef.current = window.setTimeout(() => {
-      helpTriggeredByTouchRef.current = false;
-      helpTouchResetTimerRef.current = null;
-    }, 450);
-  }, [clearHelpTouchResetTimer]);
-
-  const setHelpPressed = useCallback((active: boolean) => {
-    setPressedControls((prevState) =>
-      prevState.interact === active ? prevState : { ...prevState, interact: active }
-    );
-  }, []);
-
-  const triggerHelpAction = useCallback(() => {
-    sceneRef.current?.triggerInteract();
-  }, []);
-
-  const syncControlState = useCallback((key: keyof TouchInputState) => {
-    const active =
-      activePointersRef.current[key].size > 0 || activeTouchesRef.current[key].size > 0;
-    const prev = touchInputRef.current[key];
-    if (prev !== active) {
-      touchInputRef.current[key] = active;
-      sceneRef.current?.setTouchInput(key, active);
-      setPressedControls((prevState) =>
-        prevState[key] === active ? prevState : { ...prevState, [key]: active }
-      );
-    }
-  }, []);
-
-  const resetAllTouchInputs = useCallback(() => {
-    clearHelpTouchResetTimer();
-    helpTriggeredByTouchRef.current = false;
-    (Object.keys(EMPTY_TOUCH_STATE) as (keyof TouchInputState)[]).forEach((key) => {
-      activePointersRef.current[key].clear();
-      activeTouchesRef.current[key].clear();
-      touchInputRef.current[key] = false;
-    });
-    sceneRef.current?.resetInputs();
-    setPressedControls({ ...EMPTY_TOUCH_STATE });
-  }, [clearHelpTouchResetTimer]);
-
-  const togglePause = useCallback(() => {
+  const togglePause = () => {
+    if (introOpen) return;
     setPaused((prev) => {
       const next = !prev;
-      if (next) {
-        resetAllTouchInputs();
-      }
       sceneRef.current?.setPaused(next);
       return next;
     });
-  }, [resetAllTouchInputs]);
+  };
 
-  const gameRef = useRef<Phaser.Game | null>(null);
-  const gameReadyRef = useRef(false);
-  const skinRef = useRef(skin);
-  skinRef.current = skin;
-  const resetAllTouchInputsRef = useRef(resetAllTouchInputs);
-  resetAllTouchInputsRef.current = resetAllTouchInputs;
-  const togglePauseRef = useRef(togglePause);
-  togglePauseRef.current = togglePause;
-
-  // Mount a single persistent Phaser.Game instance for the lifetime of GameScreen
   useEffect(() => {
     const container = hostRef.current;
     if (!container) return;
+
+    touchInputRef.current = { left: false, right: false, jump: false, interact: false };
+    setPaused(false);
+    setIntroOpen(level.mode === 'story');
+
+    const SceneClass = level.mode === 'story' ? StoryScene : RescueScene;
 
     const game = new Phaser.Game({
       type: Phaser.AUTO,
       parent: container,
       width: 1280,
       height: 720,
-      backgroundColor: '#1e163b',
-      audio: { noAudio: true },
+      backgroundColor: level.mode === 'story' ? '#60a5fa' : '#1e163b',
       scale: {
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH,
@@ -186,202 +109,53 @@ export function GameScreen({
       scene: [],
     });
 
-    gameRef.current = game;
-    gameReadyRef.current = Boolean(game.scene?.isBooted);
-    if (!gameReadyRef.current) {
-      game.events.once(Phaser.Core.Events.READY, () => {
-        gameReadyRef.current = true;
-      });
-    }
-
-    return () => {
-      resetAllTouchInputsRef.current();
-      sceneRef.current = null;
-      gameReadyRef.current = false;
-      gameRef.current = null;
-      game.destroy(true);
-    };
-  }, []);
-
-  // Switch or restart the active scene inside the persistent Phaser.Game on level, retry, or skin change
-  useEffect(() => {
-    const game = gameRef.current;
-    if (!game) return;
-
-    let cancelled = false;
-    resetAllTouchInputsRef.current();
-    setPaused(false);
-
-    const SceneClass = level.mode === 'story' ? StoryScene : RescueScene;
-    const sceneKey = level.mode === 'story' ? 'StoryScene' : 'RescueScene';
-    const otherKey = level.mode === 'story' ? 'RescueScene' : 'StoryScene';
-
     const launchData: SceneLaunchData = {
       levelId: level.id,
       levelName: level.title,
       mode: level.mode,
-      cosmetic: skinRef.current,
+      cosmetic: skin,
       touchInput: touchInputRef.current,
       callbacks: {
-        onHudUpdate: (snapshot) => {
-          if (!cancelled) setHud(snapshot);
-        },
-        onRunComplete: (result) => {
-          if (!cancelled) {
-            resetAllTouchInputsRef.current();
-            onRunCompleteRef.current(result);
-          }
-        },
+        onHudUpdate: (snapshot) => setHud(snapshot),
+        onRunComplete: (result) => onRunComplete(result),
         onTogglePauseRequest: () => {
-          if (!cancelled) {
-            togglePauseRef.current();
-          }
+          setPaused((prev) => {
+            const next = !prev;
+            sceneRef.current?.setPaused(next);
+            return next;
+          });
         },
       },
     };
 
-    const startOrRestartScene = () => {
-      if (cancelled || gameRef.current !== game) return;
-      if (game.scene.getScene(otherKey)) {
-        game.scene.stop(otherKey);
+    const sceneKey = level.mode === 'story' ? 'StoryScene' : 'RescueScene';
+    game.events.once('ready', () => {
+      const activeScene = game.scene.add(sceneKey, SceneClass, true, launchData);
+      const resolved = (activeScene || game.scene.getScene(sceneKey)) as BasePlatformScene;
+      sceneRef.current = resolved;
+      if (level.mode === 'story') {
+        resolved?.setPaused(true);
       }
-      const existing = game.scene.getScene(sceneKey) as BasePlatformScene | null;
-      if (existing) {
-        game.scene.start(sceneKey, launchData);
-        sceneRef.current = existing;
-      } else {
-        const added = game.scene.add(sceneKey, SceneClass, true, launchData) as BasePlatformScene | null;
-        sceneRef.current = added || (game.scene.getScene(sceneKey) as BasePlatformScene | null);
-      }
-    };
-
-    if (gameReadyRef.current || game.scene?.isBooted) {
-      startOrRestartScene();
-    } else {
-      game.events.once(Phaser.Core.Events.READY, startOrRestartScene);
-    }
+    });
 
     return () => {
-      cancelled = true;
-      game.events.off(Phaser.Core.Events.READY, startOrRestartScene);
+      sceneRef.current = null;
+      game.destroy(true);
     };
   }, [level.id, level.mode, level.title, runAttemptKey, skin.id]);
 
-  // Global pointer/touch release & blur safeguard so held buttons never get stuck
-  useEffect(() => {
-    const releasePointerEverywhere = (e: PointerEvent) => {
-      (Object.keys(EMPTY_TOUCH_STATE) as (keyof TouchInputState)[]).forEach((key) => {
-        if (activePointersRef.current[key].delete(e.pointerId)) {
-          syncControlState(key);
-        }
-      });
-    };
-
-    const releaseTouchEverywhere = (e: TouchEvent) => {
-      (Object.keys(EMPTY_TOUCH_STATE) as (keyof TouchInputState)[]).forEach((key) => {
-        let changed = false;
-        for (let i = 0; i < e.changedTouches.length; i++) {
-          if (activeTouchesRef.current[key].delete(e.changedTouches[i].identifier)) {
-            changed = true;
-          }
-        }
-        if (changed) {
-          syncControlState(key);
-        }
-      });
-    };
-
-    const handleVisibilityOrBlur = () => {
-      if (document.hidden || !document.hasFocus()) {
-        resetAllTouchInputs();
-      }
-    };
-
-    window.addEventListener('pointerup', releasePointerEverywhere);
-    window.addEventListener('pointercancel', releasePointerEverywhere);
-    window.addEventListener('touchend', releaseTouchEverywhere);
-    window.addEventListener('touchcancel', releaseTouchEverywhere);
-    window.addEventListener('blur', resetAllTouchInputs);
-    document.addEventListener('visibilitychange', handleVisibilityOrBlur);
-
-    return () => {
-      window.removeEventListener('pointerup', releasePointerEverywhere);
-      window.removeEventListener('pointercancel', releasePointerEverywhere);
-      window.removeEventListener('touchend', releaseTouchEverywhere);
-      window.removeEventListener('touchcancel', releaseTouchEverywhere);
-      window.removeEventListener('blur', resetAllTouchInputs);
-      document.removeEventListener('visibilitychange', handleVisibilityOrBlur);
-    };
-  }, [resetAllTouchInputs, syncControlState]);
-
-  const bindControlHandlers = (key: keyof TouchInputState) => ({
-    onContextMenu: (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.preventDefault();
-    },
-    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-      e.currentTarget.blur();
-      activePointersRef.current[key].add(e.pointerId);
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore if pointer capture is unsupported for synthetic events
-      }
-      syncControlState(key);
-    },
-    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
-      e.preventDefault();
-      activePointersRef.current[key].delete(e.pointerId);
-      try {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // Ignore
-      }
-      syncControlState(key);
-    },
-    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
-      activePointersRef.current[key].delete(e.pointerId);
-      syncControlState(key);
-    },
-    onLostPointerCapture: (e: React.PointerEvent<HTMLButtonElement>) => {
-      activePointersRef.current[key].delete(e.pointerId);
-      syncControlState(key);
-    },
-    onTouchStart: (e: React.TouchEvent<HTMLButtonElement>) => {
-      e.preventDefault();
-      e.stopPropagation();
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        activeTouchesRef.current[key].add(e.changedTouches[i].identifier);
-      }
-      syncControlState(key);
-    },
-    onTouchEnd: (e: React.TouchEvent<HTMLButtonElement>) => {
-      e.preventDefault();
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        activeTouchesRef.current[key].delete(e.changedTouches[i].identifier);
-      }
-      syncControlState(key);
-    },
-    onTouchCancel: (e: React.TouchEvent<HTMLButtonElement>) => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        activeTouchesRef.current[key].delete(e.changedTouches[i].identifier);
-      }
-      syncControlState(key);
-    },
-  });
+  const setTouch = (key: keyof TouchInputState, active: boolean) => {
+    touchInputRef.current[key] = active;
+  };
 
   const showTouchButtons = profile.settings.showTouchControls !== 'keyboard_only';
   const xpPct = Math.min(100, Math.round((profile.xp / Math.max(1, profile.xpToNext)) * 100));
   const activeAddress = profile.walletAddress || profile.zkLoginAddress;
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#081529] select-none">
+    <div className="relative w-full h-full overflow-hidden bg-[#081529]">
       {/* Phaser 2D Game Canvas */}
-      <div ref={hostRef} tabIndex={-1} className="w-full h-full outline-none" />
+      <div ref={hostRef} className="w-full h-full" />
 
       {/* TOP GAMEPLAY HUD */}
       <div className="absolute inset-x-0 top-0 z-20 flex items-start justify-between px-3 md:px-5 pt-2.5 pointer-events-none">
@@ -428,15 +202,32 @@ export function GameScreen({
               !
             </span>
             <span className="font-display font-bold text-xs md:text-sm text-white tracking-wide">
-              {level.mode === 'story' ? 'STORY MODE' : 'RESCUE MODE'} &gt;{' '}
+              {level.mode === 'story' ? `${level.islandName} ${level.code}` : 'RESCUE MODE'} &gt;{' '}
               <span className="text-cyan-200">{level.title}</span>
             </span>
           </div>
 
-          <div className="px-3.5 py-1 rounded-lg bg-[#091830]/85 border border-sky-300/45 text-[11px] md:text-xs font-extrabold text-amber-200 font-mono-num shadow">
-            {level.mode === 'story' ? 'Main Quest' : 'Mission Objective'}: {hud.objectiveLabel} (
+          <div className="px-3.5 py-1 rounded-lg bg-[#091830]/85 border border-sky-300/45 text-[11px] md:text-xs font-extrabold text-amber-200 font-mono-num shadow text-center">
+            {level.mode === 'story' ? 'Objective' : 'Mission Objective'}: {hud.objectiveLabel} (
             {hud.objectiveCount} / {hud.objectiveTotal})
           </div>
+
+          {hud.bossHud && (
+            <div className="w-64 sm:w-72 rounded-xl bg-[#091529]/92 border-2 border-rose-400/70 px-3 py-1.5 shadow-lg">
+              <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-rose-200">
+                <span>{hud.bossHud.name}</span>
+                <span>{hud.bossHud.phaseLabel || `${hud.bossHud.hp}/${hud.bossHud.maxHp}`}</span>
+              </div>
+              <div className="mt-1 h-2 rounded-full bg-slate-900 border border-rose-300/35 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-200"
+                  style={{
+                    width: `${Math.max(0, Math.round((hud.bossHud.hp / Math.max(1, hud.bossHud.maxHp)) * 100))}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Top-Right Currencies + Pause Button */}
@@ -492,101 +283,71 @@ export function GameScreen({
 
       {/* Bottom Controls Overlay */}
       {showTouchButtons && (
-        <div className="absolute inset-x-0 bottom-3 z-30 flex items-end justify-between px-4 md:px-6 pointer-events-none">
+        <div className="absolute inset-x-0 bottom-3 z-20 flex items-end justify-between px-4 md:px-6 pointer-events-none">
           {/* Bottom-Left Directional Buttons */}
           <div className="flex items-center gap-3 pointer-events-auto">
             <button
               type="button"
               aria-label="Move Left"
-              aria-pressed={pressedControls.left}
-              {...bindControlHandlers('left')}
-              className={`w-13 h-13 md:w-14 md:h-14 rounded-2xl border-2 text-white flex items-center justify-center shadow-lg backdrop-blur-sm touch-none select-none transition-transform ${
-                pressedControls.left
-                  ? 'bg-cyan-500/80 border-cyan-200 scale-95'
-                  : 'bg-[#0b1f3f]/80 border-sky-300/70'
-              }`}
+              onPointerDown={(e) => {
+                e.currentTarget.blur();
+                setTouch('left', true);
+              }}
+              onPointerUp={() => setTouch('left', false)}
+              onPointerLeave={() => setTouch('left', false)}
+              onPointerCancel={() => setTouch('left', false)}
+              className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-[#0b1f3f]/80 active:bg-cyan-500/70 border-2 border-sky-300/70 text-white flex items-center justify-center shadow-lg backdrop-blur-sm"
             >
               <ArrowLeft className="w-6 h-6 stroke-[2.75]" />
             </button>
             <button
               type="button"
               aria-label="Move Right"
-              aria-pressed={pressedControls.right}
-              {...bindControlHandlers('right')}
-              className={`w-13 h-13 md:w-14 md:h-14 rounded-2xl border-2 text-white flex items-center justify-center shadow-lg backdrop-blur-sm touch-none select-none transition-transform ${
-                pressedControls.right
-                  ? 'bg-cyan-500/80 border-cyan-200 scale-95'
-                  : 'bg-[#0b1f3f]/80 border-sky-300/70'
-              }`}
+              onPointerDown={(e) => {
+                e.currentTarget.blur();
+                setTouch('right', true);
+              }}
+              onPointerUp={() => setTouch('right', false)}
+              onPointerLeave={() => setTouch('right', false)}
+              onPointerCancel={() => setTouch('right', false)}
+              className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-[#0b1f3f]/80 active:bg-cyan-500/70 border-2 border-sky-300/70 text-white flex items-center justify-center shadow-lg backdrop-blur-sm"
             >
               <ArrowRight className="w-6 h-6 stroke-[2.75]" />
             </button>
           </div>
 
-          <div className="hidden md:block px-3 py-1 rounded-full bg-[#091830]/75 border border-sky-400/30 text-[11px] font-bold text-sky-200/85 pointer-events-none">
-            Move: A / D or Arrows &bull; Jump: Space / W &bull; Action: E / HELP &bull; Pause: P
+          <div className="hidden md:block px-3 py-1 rounded-full bg-[#091830]/75 border border-sky-400/30 text-[11px] font-bold text-sky-200/85">
+            Move: A / D or Arrows &bull; Jump: Space / W &bull; Action: E / USE &bull; Pause: P
           </div>
 
-          {/* Bottom-Right Action (HELP) + Jump Buttons */}
-          <div className="relative z-10 flex items-center gap-3 pointer-events-auto">
+          {/* Bottom-Right Action (USE) + Jump Buttons */}
+          <div className="flex items-center gap-3 pointer-events-auto">
             <button
               type="button"
-              aria-label="Help or Interact"
-              aria-pressed={pressedControls.interact}
-              onContextMenu={(e) => e.preventDefault()}
-              onTouchStart={(e) => {
-                e.stopPropagation();
-                clearHelpTouchResetTimer();
-                helpTriggeredByTouchRef.current = true;
-                setHelpPressed(true);
-                triggerHelpAction();
-              }}
-              onTouchEnd={(e) => {
-                e.stopPropagation();
-                setHelpPressed(false);
-                scheduleHelpTouchReset();
-              }}
-              onTouchCancel={() => {
-                setHelpPressed(false);
-                scheduleHelpTouchReset();
-              }}
+              aria-label="Interact or Action"
               onPointerDown={(e) => {
-                if (e.pointerType === 'mouse' && e.button !== 0) return;
-                e.stopPropagation();
                 e.currentTarget.blur();
-                setHelpPressed(true);
+                setTouch('interact', true);
               }}
-              onPointerUp={() => setHelpPressed(false)}
-              onPointerCancel={() => setHelpPressed(false)}
-              onPointerLeave={() => setHelpPressed(false)}
-              onClick={(e) => {
-                e.stopPropagation();
-                e.currentTarget.blur();
-                setHelpPressed(false);
-                if (helpTriggeredByTouchRef.current) {
-                  helpTriggeredByTouchRef.current = false;
-                  clearHelpTouchResetTimer();
-                  return;
-                }
-                triggerHelpAction();
-              }}
-              className={`w-13 h-13 md:w-14 md:h-14 rounded-2xl border-2 border-[#0b1c36] text-slate-950 flex flex-col items-center justify-center shadow-lg touch-none select-none cursor-pointer transition-transform ${
-                pressedControls.interact ? 'bg-amber-300 scale-95' : 'bg-amber-500/90'
-              }`}
+              onPointerUp={() => setTouch('interact', false)}
+              onPointerLeave={() => setTouch('interact', false)}
+              onPointerCancel={() => setTouch('interact', false)}
+              className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-amber-500/90 active:bg-amber-400 border-2 border-[#0b1c36] text-slate-950 flex flex-col items-center justify-center shadow-lg"
             >
-              <Hand className="w-5 h-5 stroke-[2.5] pointer-events-none" />
-              <span className="text-[9px] font-black leading-none mt-0.5 pointer-events-none">
-                HELP
-              </span>
+              <Hand className="w-5 h-5 stroke-[2.5]" />
+              <span className="text-[9px] font-black leading-none mt-0.5">USE</span>
             </button>
             <button
               type="button"
               aria-label="Jump"
-              aria-pressed={pressedControls.jump}
-              {...bindControlHandlers('jump')}
-              className={`w-14 h-14 md:w-15 md:h-15 rounded-2xl border-2 border-[#0b1c36] text-slate-950 flex flex-col items-center justify-center shadow-lg touch-none select-none transition-transform ${
-                pressedControls.jump ? 'bg-cyan-200 scale-95' : 'bg-cyan-400/90'
-              }`}
+              onPointerDown={(e) => {
+                e.currentTarget.blur();
+                setTouch('jump', true);
+              }}
+              onPointerUp={() => setTouch('jump', false)}
+              onPointerLeave={() => setTouch('jump', false)}
+              onPointerCancel={() => setTouch('jump', false)}
+              className="w-14 h-14 md:w-15 md:h-15 rounded-2xl bg-cyan-400/90 active:bg-cyan-300 border-2 border-[#0b1c36] text-slate-950 flex flex-col items-center justify-center shadow-lg"
             >
               <ArrowUp className="w-6 h-6 stroke-[2.75]" />
               <span className="text-[9px] font-black leading-none">JUMP</span>
@@ -595,8 +356,62 @@ export function GameScreen({
         </div>
       )}
 
+      {/* Story Level Introduction Briefing */}
+      {introOpen && level.mode === 'story' && (
+        <div className="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="navy-panel rounded-2xl max-w-lg w-full p-5 sm:p-6 flex flex-col gap-3.5">
+            <div>
+              <div className="text-[11px] font-black uppercase tracking-wider text-cyan-300">
+                {level.islandName} &bull; Level {level.code}
+                {level.isBoss ? ' • Boss Encounter' : ''}
+              </div>
+              <h2 className="font-display font-bold text-2xl sm:text-3xl text-white text-stroke-dark mt-0.5">
+                {level.title}
+              </h2>
+            </div>
+
+            <p className="text-xs sm:text-sm text-sky-100/90 leading-relaxed font-semibold bg-[#071326] border border-sky-400/35 rounded-xl p-3.5">
+              {level.storyIntro}
+            </p>
+
+            <div className="rounded-xl bg-[#071326] border border-amber-400/35 p-3.5">
+              <div className="text-[10px] font-black uppercase tracking-wider text-amber-300 mb-1.5">
+                Objectives
+              </div>
+              <ul className="space-y-1 text-xs text-sky-100 font-bold">
+                {level.objectivesList.map((obj) => (
+                  <li key={obj} className="flex items-start gap-2">
+                    <span className="text-amber-300 mt-0.5">&bull;</span>
+                    <span>{obj}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {level.isBoss && (
+              <div className="text-[11px] font-bold text-cyan-200 bg-sky-500/15 border border-cyan-400/35 rounded-xl px-3 py-2">
+                Tip: Use the elevated side platforms to leap onto {level.bossName}&rsquo;s head from above, and evade incoming ice blasts.
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.click();
+                setIntroOpen(false);
+                sceneRef.current?.setPaused(false);
+              }}
+              className="gold-cta py-2.5 rounded-xl font-display font-bold text-base text-slate-950 flex items-center justify-center gap-2"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              BEGIN LEVEL {level.code}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Pause Modal Overlay */}
-      {paused && (
+      {paused && !introOpen && (
         <div className="fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="navy-panel rounded-2xl max-w-sm w-full p-6 flex flex-col gap-3 text-center">
             <h2 className="font-display font-bold text-3xl text-white text-stroke-dark">

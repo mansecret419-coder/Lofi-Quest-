@@ -28,15 +28,8 @@ export function LoadingScreen({ onComplete }: LoadingScreenProps) {
 
   useEffect(() => {
     let cancelled = false;
-    const timers: number[] = [];
     setErrorMsg(null);
     setProgress(12);
-
-    const schedule = (fn: () => void, ms: number) => {
-      const id = window.setTimeout(fn, ms);
-      timers.push(id);
-      return id;
-    };
 
     const preloadImage = (src: string) =>
       new Promise<void>((resolve) => {
@@ -47,7 +40,7 @@ export function LoadingScreen({ onComplete }: LoadingScreenProps) {
       });
 
     const runWarmup = async () => {
-      const timeoutId = schedule(() => {
+      const timeoutId = window.setTimeout(() => {
         if (!cancelled) {
           setErrorMsg('Asset warmup took longer than expected. You can retry or enter directly.');
         }
@@ -63,42 +56,35 @@ export function LoadingScreen({ onComplete }: LoadingScreenProps) {
         '/assets/lofi/avatar.png',
         '/assets/lofi/idle-0.png',
       ];
-      let loadedCount = 0;
+      for (let idx = 0; idx < assets.length; idx++) {
+        await preloadImage(assets[idx]);
+        if (cancelled) return;
+        setProgress(25 + Math.round(((idx + 1) / assets.length) * 45));
+      }
 
-      const assetPromises = assets.map((src) =>
-        preloadImage(src).then(() => {
-          if (cancelled) return;
-          loadedCount += 1;
-          setProgress(25 + Math.round((loadedCount / assets.length) * 45));
-        })
-      );
-
-      const configPromise = fetch('/api/config-status').catch(() => {
+      try {
+        await fetch('/api/config-status');
+      } catch {
         // Server status optional if running standalone static preview
-      });
-
-      await Promise.allSettled([...assetPromises, configPromise]);
+      }
 
       if (cancelled) return;
       window.clearTimeout(timeoutId);
       setProgress(88);
 
-      schedule(() => {
+      window.setTimeout(() => {
         if (cancelled) return;
         setProgress(100);
-        schedule(() => {
+        window.setTimeout(() => {
           if (!cancelled) onComplete();
-        }, 200);
-      }, 180);
+        }, 260);
+      }, 280);
     };
 
-    void runWarmup();
+    runWarmup();
 
     return () => {
       cancelled = true;
-      for (const id of timers) {
-        window.clearTimeout(id);
-      }
     };
   }, [attempt, onComplete]);
 

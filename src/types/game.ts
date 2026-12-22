@@ -1,42 +1,8 @@
-import type { PendingStoryReward } from './rescue';
-
-export type ScreenId =
-  | 'loading'
-  | 'login'
-  | 'lobby'
-  | 'modeSelect'
-  | 'frostpeakRescueEntry'
-  | 'frostpeakFieldKit'
-  | 'frostpeakExpedition'
-  | 'worldMap'
-  | 'gameplay'
-  | 'communityHub'
-  | 'memeStudio'
-  | 'ctTranslator'
-  | 'settings'
-  | 'survivalSelect'
-  | 'survivalGameplay';
+export type ScreenId = 'loading' | 'login' | 'lobby' | 'modeSelect' | 'gameplay';
 
 export type GameMode = 'story' | 'rescue';
 
 export type AuthProviderType = 'guest' | 'google' | 'apple' | 'wallet';
-
-export type AudioCategoryKey =
-  | 'footsteps'
-  | 'jump'
-  | 'combat'
-  | 'enemy'
-  | 'damage'
-  | 'collect'
-  | 'environment'
-  | 'ui';
-
-export interface AudioCategorySetting {
-  enabled: boolean;
-  volume: number;
-}
-
-export type AudioCategoryMap = Record<AudioCategoryKey, AudioCategorySetting>;
 
 export interface PlayerCosmetic {
   id: string;
@@ -63,11 +29,8 @@ export interface InventoryItem {
 
 export interface PlayerSettings {
   soundEnabled: boolean;
-  masterVolume: number;
-  musicEnabled: boolean;
   musicVolume: number;
   sfxVolume: number;
-  audioCategories: AudioCategoryMap;
   reducedMotion: boolean;
   showTouchControls: 'auto' | 'always' | 'keyboard_only';
 }
@@ -89,7 +52,6 @@ export interface PlayerProfile {
   inventory: InventoryItem[];
   claimedDailyDay: number;
   lastDailyClaimDate: string | null;
-  pendingStoryRewards?: PendingStoryReward[];
   settings: PlayerSettings;
 }
 
@@ -108,24 +70,10 @@ export interface RunResult {
   heartsRemaining: number;
 }
 
-export interface RunSyncStatus {
-  state: 'idle' | 'syncing' | 'pending_claim' | 'claim_retry' | 'synced' | 'error';
-  storyRunId?: string;
-  coinsGranted?: number;
-  xpGranted?: number;
-  coinsPending?: number;
-  xpPending?: number;
-  totalPendingCoins?: number;
-  totalPendingXp?: number;
-  pendingCount?: number;
-  claimedCount?: number;
-  message?: string;
-}
-
 export interface LeaderboardEntry {
   id: string;
   playerName: string;
-  mode: GameMode | 'survival';
+  mode: GameMode;
   levelId: string;
   score: number;
   durationSec: number;
@@ -145,6 +93,12 @@ export interface HudSnapshot {
   objectiveLabel: string;
   hintText: string | null;
   speechBubble: { speaker: string; text: string } | null;
+  bossHud?: {
+    name: string;
+    hp: number;
+    maxHp: number;
+    phaseLabel?: string;
+  } | null;
   elapsedSec: number;
   paused: boolean;
 }

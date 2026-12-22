@@ -1,0 +1,500 @@
+import type Phaser from 'phaser';
+
+export type CharacterAssetId =
+  | 'frostpeak-sentinel'
+  | 'tundra-behemoth'
+  | 'the-guardian'
+  | 'thaw-fox'
+  | 'frost-spirit'
+  | 'dark-crystal-stalker'
+  | 'dark-crystal-beast';
+
+export type CharacterAnimState =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'jump'
+  | 'attack'
+  | 'slam'
+  | 'projectile'
+  | 'charge'
+  | 'jump-attack'
+  | 'roar'
+  | 'barrier'
+  | 'hurt'
+  | 'defeat'
+  | 'float'
+  | 'cast'
+  | 'heal'
+  | 'teleport'
+  | 'disappear'
+  | 'sit'
+  | 'sleep';
+
+export type CharacterExpressionKey =
+  | 'closeup'
+  | 'neutral'
+  | 'happy'
+  | 'serious'
+  | 'surprised'
+  | 'sad'
+  | 'angry'
+  | 'confused';
+
+export type PoseFacing = 'right' | 'left' | 'front';
+
+export interface CharacterFrameMeta {
+  frame: string;
+  url: string;
+  w: number;
+  h: number;
+  anchorX: number;
+  anchorY: number;
+  facing: PoseFacing;
+  /** Every extracted pose is currently a single keyframe rather than a multi-frame sprite cycle. */
+  isSingleKeyframe: true;
+}
+
+export interface CharacterStateMapping {
+  frame: string;
+  isFallback?: boolean;
+  note?: string;
+}
+
+export interface CharacterAssetSpec {
+  id: CharacterAssetId;
+  displayName: string;
+  role: 'boss' | 'final-boss' | 'mini-boss' | 'enemy' | 'companion' | 'npc';
+  world: 'frostpeak' | 'tundra' | 'frostfall';
+  /** Guardrail: Dark Crystal Beast mini-boss placement is not yet approved for any level. */
+  placementApproved: boolean;
+  /** Existing procedural texture key in src/game/textures.ts / StoryScene.ts that this character corresponds to. */
+  legacyTextureKey: string | null;
+  sourceSheetUrl: string;
+  atlasKey: string;
+  atlasImageUrl: string;
+  atlasJsonUrl: string;
+  atlasSize: [number, number];
+  /** Suggested uniform sprite scale relative to Lofi's 128px body height. */
+  recommendedDisplayScale: number;
+  /** Suggested Arcade Physics hitbox in unscaled sprite space (centered horizontally above ground anchor). */
+  physicsBody: { width: number; height: number };
+  turnarounds: {
+    front: string;
+    side: string;
+    back: string;
+  };
+  expressions: Partial<Record<CharacterExpressionKey, string>>;
+  poses: Record<string, CharacterFrameMeta>;
+  states: Partial<Record<CharacterAnimState, CharacterStateMapping>>;
+  animationLimitations: string[];
+}
+
+const CHAR_BASE = '/assets/characters';
+
+function poseUrl(id: CharacterAssetId, name: string): string {
+  return `${CHAR_BASE}/${id}/poses/${name}.png`;
+}
+
+function exprUrl(id: CharacterAssetId, name: string): string {
+  return `${CHAR_BASE}/${id}/expressions/${name}.png`;
+}
+
+export const CHARACTER_ASSET_REGISTRY: Record<CharacterAssetId, CharacterAssetSpec> = {
+  'frostpeak-sentinel': {
+    id: 'frostpeak-sentinel',
+    displayName: 'Frostpeak Sentinel',
+    role: 'boss',
+    world: 'frostpeak',
+    placementApproved: true,
+    legacyTextureKey: 'boss-sentinel',
+    sourceSheetUrl: '/assets/aistudio/file_00000000c67082108f21d0d51860b316_ccf251cc.png',
+    atlasKey: 'char-frostpeak-sentinel',
+    atlasImageUrl: `${CHAR_BASE}/frostpeak-sentinel/atlas.png`,
+    atlasJsonUrl: `${CHAR_BASE}/frostpeak-sentinel/atlas.json`,
+    atlasSize: [1580, 439],
+    recommendedDisplayScale: 0.6,
+    physicsBody: { width: 120, height: 175 },
+    turnarounds: {
+      front: poseUrl('frostpeak-sentinel', 'front'),
+      side: poseUrl('frostpeak-sentinel', 'side'),
+      back: poseUrl('frostpeak-sentinel', 'back'),
+    },
+    expressions: {
+      closeup: exprUrl('frostpeak-sentinel', 'closeup'),
+    },
+    poses: {
+      idle: { frame: 'idle', url: poseUrl('frostpeak-sentinel', 'idle'), w: 226, h: 218, anchorX: 0.49806, anchorY: 0.99083, facing: 'front', isSingleKeyframe: true },
+      walk: { frame: 'walk', url: poseUrl('frostpeak-sentinel', 'walk'), w: 179, h: 218, anchorX: 0.48538, anchorY: 0.99083, facing: 'right', isSingleKeyframe: true },
+      run: { frame: 'run', url: poseUrl('frostpeak-sentinel', 'run'), w: 222, h: 203, anchorX: 0.44013, anchorY: 0.99015, facing: 'right', isSingleKeyframe: true },
+      punch: { frame: 'punch', url: poseUrl('frostpeak-sentinel', 'punch'), w: 209, h: 199, anchorX: 0.50055, anchorY: 0.98995, facing: 'right', isSingleKeyframe: true },
+      'ground-slam': { frame: 'ground-slam', url: poseUrl('frostpeak-sentinel', 'ground-slam'), w: 274, h: 176, anchorX: 0.55621, anchorY: 0.98864, facing: 'front', isSingleKeyframe: true },
+      'ice-blast': { frame: 'ice-blast', url: poseUrl('frostpeak-sentinel', 'ice-blast'), w: 339, h: 217, anchorX: 0.49244, anchorY: 0.99078, facing: 'front', isSingleKeyframe: true },
+      charge: { frame: 'charge', url: poseUrl('frostpeak-sentinel', 'charge'), w: 403, h: 201, anchorX: 0.46742, anchorY: 0.99005, facing: 'right', isSingleKeyframe: true },
+      'jump-attack': { frame: 'jump-attack', url: poseUrl('frostpeak-sentinel', 'jump-attack'), w: 305, h: 226, anchorX: 0.50042, anchorY: 0.99115, facing: 'right', isSingleKeyframe: true },
+      'take-hit': { frame: 'take-hit', url: poseUrl('frostpeak-sentinel', 'take-hit'), w: 281, h: 208, anchorX: 0.47407, anchorY: 0.99038, facing: 'right', isSingleKeyframe: true },
+      defeat: { frame: 'defeat', url: poseUrl('frostpeak-sentinel', 'defeat'), w: 439, h: 167, anchorX: 0.53992, anchorY: 0.98802, facing: 'front', isSingleKeyframe: true },
+    },
+    states: {
+      idle: { frame: 'idle' },
+      walk: { frame: 'walk' },
+      run: { frame: 'run' },
+      attack: { frame: 'punch' },
+      slam: { frame: 'ground-slam' },
+      projectile: { frame: 'ice-blast' },
+      charge: { frame: 'charge' },
+      'jump-attack': { frame: 'jump-attack' },
+      hurt: { frame: 'take-hit' },
+      defeat: { frame: 'defeat' },
+    },
+    animationLimitations: [
+      'Single keyframe pose per state (walk/run/idle are 1 frame each, not multi-frame loops).',
+      'ice-blast and defeat retain faint dark-blue radial energy behind floating crystal shards.',
+    ],
+  },
+
+  'tundra-behemoth': {
+    id: 'tundra-behemoth',
+    displayName: 'Tundra Behemoth',
+    role: 'boss',
+    world: 'tundra',
+    placementApproved: true,
+    legacyTextureKey: 'boss-behemoth',
+    sourceSheetUrl: '/assets/aistudio/file_000000003eb88210a28d40dd09a3cf88_9551eeed.png',
+    atlasKey: 'char-tundra-behemoth',
+    atlasImageUrl: `${CHAR_BASE}/tundra-behemoth/atlas.png`,
+    atlasJsonUrl: `${CHAR_BASE}/tundra-behemoth/atlas.json`,
+    atlasSize: [1399, 592],
+    recommendedDisplayScale: 0.58,
+    physicsBody: { width: 155, height: 165 },
+    turnarounds: {
+      front: poseUrl('tundra-behemoth', 'front'),
+      side: poseUrl('tundra-behemoth', 'side'),
+      back: poseUrl('tundra-behemoth', 'back'),
+    },
+    expressions: {
+      closeup: exprUrl('tundra-behemoth', 'closeup'),
+    },
+    poses: {
+      idle: { frame: 'idle', url: poseUrl('tundra-behemoth', 'idle'), w: 232, h: 221, anchorX: 0.50978, anchorY: 0.99095, facing: 'right', isSingleKeyframe: true },
+      walk: { frame: 'walk', url: poseUrl('tundra-behemoth', 'walk'), w: 213, h: 216, anchorX: 0.46223, anchorY: 0.99074, facing: 'right', isSingleKeyframe: true },
+      run: { frame: 'run', url: poseUrl('tundra-behemoth', 'run'), w: 224, h: 217, anchorX: 0.46955, anchorY: 0.99078, facing: 'right', isSingleKeyframe: true },
+      'swipe-attack': { frame: 'swipe-attack', url: poseUrl('tundra-behemoth', 'swipe-attack'), w: 280, h: 215, anchorX: 0.56271, anchorY: 0.9907, facing: 'right', isSingleKeyframe: true },
+      'ground-slam': { frame: 'ground-slam', url: poseUrl('tundra-behemoth', 'ground-slam'), w: 253, h: 181, anchorX: 0.50495, anchorY: 0.98895, facing: 'front', isSingleKeyframe: true },
+      'ice-breath': { frame: 'ice-breath', url: poseUrl('tundra-behemoth', 'ice-breath'), w: 291, h: 223, anchorX: 0.44522, anchorY: 0.99103, facing: 'right', isSingleKeyframe: true },
+      charge: { frame: 'charge', url: poseUrl('tundra-behemoth', 'charge'), w: 419, h: 205, anchorX: 0.46633, anchorY: 0.99024, facing: 'right', isSingleKeyframe: true },
+      'jump-attack': { frame: 'jump-attack', url: poseUrl('tundra-behemoth', 'jump-attack'), w: 266, h: 237, anchorX: 0.50448, anchorY: 0.99156, facing: 'right', isSingleKeyframe: true },
+      'take-hit': { frame: 'take-hit', url: poseUrl('tundra-behemoth', 'take-hit'), w: 362, h: 230, anchorX: 0.58533, anchorY: 0.9913, facing: 'right', isSingleKeyframe: true },
+      defeat: { frame: 'defeat', url: poseUrl('tundra-behemoth', 'defeat'), w: 441, h: 123, anchorX: 0.5406, anchorY: 0.98374, facing: 'front', isSingleKeyframe: true },
+    },
+    states: {
+      idle: { frame: 'idle' },
+      walk: { frame: 'walk' },
+      run: { frame: 'run' },
+      attack: { frame: 'swipe-attack' },
+      slam: { frame: 'ground-slam' },
+      projectile: { frame: 'ice-breath' },
+      charge: { frame: 'charge' },
+      'jump-attack': { frame: 'jump-attack' },
+      hurt: { frame: 'take-hit' },
+      defeat: { frame: 'defeat' },
+    },
+    animationLimitations: [
+      'Single keyframe pose per state (walk/run/swipe/breath are 1 frame each).',
+      'ice-breath beam reaches the right sheet margin at the far tip.',
+    ],
+  },
+
+  'the-guardian': {
+    id: 'the-guardian',
+    displayName: 'The Guardian',
+    role: 'final-boss',
+    world: 'frostfall',
+    placementApproved: true,
+    legacyTextureKey: 'boss-guardian',
+    sourceSheetUrl: '/assets/aistudio/file_00000000b89882109ff95f69573d3c25_d4f4fe81.png',
+    atlasKey: 'char-the-guardian',
+    atlasImageUrl: `${CHAR_BASE}/the-guardian/atlas.png`,
+    atlasJsonUrl: `${CHAR_BASE}/the-guardian/atlas.json`,
+    atlasSize: [1590, 472],
+    recommendedDisplayScale: 0.68,
+    physicsBody: { width: 118, height: 175 },
+    turnarounds: {
+      front: poseUrl('the-guardian', 'front'),
+      side: poseUrl('the-guardian', 'side'),
+      back: poseUrl('the-guardian', 'back'),
+    },
+    expressions: {},
+    poses: {
+      idle: { frame: 'idle', url: poseUrl('the-guardian', 'idle'), w: 190, h: 216, anchorX: 0.50683, anchorY: 0.99537, facing: 'front', isSingleKeyframe: true },
+      walk: { frame: 'walk', url: poseUrl('the-guardian', 'walk'), w: 171, h: 211, anchorX: 0.44058, anchorY: 0.99526, facing: 'right', isSingleKeyframe: true },
+      run: { frame: 'run', url: poseUrl('the-guardian', 'run'), w: 193, h: 201, anchorX: 0.43989, anchorY: 0.99502, facing: 'right', isSingleKeyframe: true },
+      jump: { frame: 'jump', url: poseUrl('the-guardian', 'jump'), w: 164, h: 182, anchorX: 0.43088, anchorY: 0.99451, facing: 'right', isSingleKeyframe: true },
+      'energy-orb': { frame: 'energy-orb', url: poseUrl('the-guardian', 'energy-orb'), w: 274, h: 203, anchorX: 0.47705, anchorY: 0.99507, facing: 'right', isSingleKeyframe: true },
+      'ground-slam': { frame: 'ground-slam', url: poseUrl('the-guardian', 'ground-slam'), w: 213, h: 170, anchorX: 0.45806, anchorY: 0.98235, facing: 'front', isSingleKeyframe: true },
+      roar: { frame: 'roar', url: poseUrl('the-guardian', 'roar'), w: 211, h: 212, anchorX: 0.48623, anchorY: 0.99528, facing: 'front', isSingleKeyframe: true },
+      'energy-slash': { frame: 'energy-slash', url: poseUrl('the-guardian', 'energy-slash'), w: 376, h: 248, anchorX: 0.53502, anchorY: 0.99597, facing: 'left', isSingleKeyframe: true },
+      'crystal-eruption': { frame: 'crystal-eruption', url: poseUrl('the-guardian', 'crystal-eruption'), w: 400, h: 257, anchorX: 0.49436, anchorY: 0.98444, facing: 'front', isSingleKeyframe: true },
+      'crystal-barrier': { frame: 'crystal-barrier', url: poseUrl('the-guardian', 'crystal-barrier'), w: 214, h: 234, anchorX: 0.47821, anchorY: 0.99573, facing: 'front', isSingleKeyframe: true },
+      'take-hit': { frame: 'take-hit', url: poseUrl('the-guardian', 'take-hit'), w: 193, h: 187, anchorX: 0.54124, anchorY: 0.99465, facing: 'right', isSingleKeyframe: true },
+      defeat: { frame: 'defeat', url: poseUrl('the-guardian', 'defeat'), w: 276, h: 105, anchorX: 0.47173, anchorY: 0.99048, facing: 'front', isSingleKeyframe: true },
+    },
+    states: {
+      idle: { frame: 'idle' },
+      walk: { frame: 'walk' },
+      run: { frame: 'run' },
+      jump: { frame: 'jump' },
+      projectile: { frame: 'energy-orb' },
+      slam: { frame: 'ground-slam' },
+      roar: { frame: 'roar' },
+      attack: { frame: 'energy-slash' },
+      charge: { frame: 'crystal-eruption', note: 'Phase 2/3 area crystal eruption attack' },
+      barrier: { frame: 'crystal-barrier' },
+      hurt: { frame: 'take-hit' },
+      defeat: { frame: 'defeat' },
+    },
+    animationLimitations: [
+      'Reference sheet poses were unlabeled; names were assigned from visual actions.',
+      'No separate Head Close-Up or expression portraits exist on this sheet.',
+      'energy-slash natively faces left on the sheet (animator automatically handles flipX).',
+      'Single keyframe pose per state.',
+    ],
+  },
+
+  'thaw-fox': {
+    id: 'thaw-fox',
+    displayName: 'Thaw Fox',
+    role: 'companion',
+    world: 'frostfall',
+    placementApproved: true,
+    legacyTextureKey: 'thaw-fox',
+    sourceSheetUrl: '/assets/aistudio/file_00000000bfc481f48cf1eaf5d039c65f_0607b057.png',
+    atlasKey: 'char-thaw-fox',
+    atlasImageUrl: `${CHAR_BASE}/thaw-fox/atlas.png`,
+    atlasJsonUrl: `${CHAR_BASE}/thaw-fox/atlas.json`,
+    atlasSize: [1440, 263],
+    recommendedDisplayScale: 0.24,
+    physicsBody: { width: 140, height: 150 },
+    turnarounds: {
+      front: poseUrl('thaw-fox', 'front'),
+      side: poseUrl('thaw-fox', 'side'),
+      back: poseUrl('thaw-fox', 'back'),
+    },
+    expressions: {
+      closeup: exprUrl('thaw-fox', 'closeup'),
+      neutral: exprUrl('thaw-fox', 'neutral'),
+      happy: exprUrl('thaw-fox', 'happy'),
+      serious: exprUrl('thaw-fox', 'serious'),
+      surprised: exprUrl('thaw-fox', 'surprised'),
+      sad: exprUrl('thaw-fox', 'sad'),
+      angry: exprUrl('thaw-fox', 'angry'),
+      confused: exprUrl('thaw-fox', 'confused'),
+    },
+    poses: {
+      walk: { frame: 'walk', url: poseUrl('thaw-fox', 'walk'), w: 331, h: 233, anchorX: 0.52239, anchorY: 0.99571, facing: 'right', isSingleKeyframe: true },
+      run: { frame: 'run', url: poseUrl('thaw-fox', 'run'), w: 330, h: 235, anchorX: 0.53549, anchorY: 0.99574, facing: 'right', isSingleKeyframe: true },
+      jump: { frame: 'jump', url: poseUrl('thaw-fox', 'jump'), w: 285, h: 245, anchorX: 0.55382, anchorY: 0.99592, facing: 'right', isSingleKeyframe: true },
+      sit: { frame: 'sit', url: poseUrl('thaw-fox', 'sit'), w: 188, h: 255, anchorX: 0.63075, anchorY: 0.97647, facing: 'front', isSingleKeyframe: true },
+      sleep: { frame: 'sleep', url: poseUrl('thaw-fox', 'sleep'), w: 282, h: 202, anchorX: 0.52028, anchorY: 0.97525, facing: 'front', isSingleKeyframe: true },
+    },
+    states: {
+      idle: { frame: 'sit', isFallback: true, note: 'No dedicated standing idle pose; uses sit when stationary.' },
+      walk: { frame: 'walk' },
+      run: { frame: 'run' },
+      jump: { frame: 'jump' },
+      sit: { frame: 'sit' },
+      sleep: { frame: 'sleep' },
+    },
+    animationLimitations: [
+      'No separate standing idle, hurt, or combat poses exist; sit serves as idle.',
+      'Single keyframe pose per action (walk/run/jump are 1 frame each).',
+    ],
+  },
+
+  'frost-spirit': {
+    id: 'frost-spirit',
+    displayName: 'Frost Spirit',
+    role: 'npc',
+    world: 'frostfall',
+    placementApproved: true,
+    legacyTextureKey: 'frost-spirit',
+    sourceSheetUrl: '/assets/aistudio/file_000000001f3482109772359cda8ca74a_13aa51e9.png',
+    atlasKey: 'char-frost-spirit',
+    atlasImageUrl: `${CHAR_BASE}/frost-spirit/atlas.png`,
+    atlasJsonUrl: `${CHAR_BASE}/frost-spirit/atlas.json`,
+    atlasSize: [1369, 274],
+    recommendedDisplayScale: 0.34,
+    physicsBody: { width: 120, height: 180 },
+    turnarounds: {
+      front: poseUrl('frost-spirit', 'front'),
+      side: poseUrl('frost-spirit', 'side'),
+      back: poseUrl('frost-spirit', 'back'),
+    },
+    expressions: {
+      closeup: exprUrl('frost-spirit', 'closeup'),
+      neutral: exprUrl('frost-spirit', 'neutral'),
+      happy: exprUrl('frost-spirit', 'happy'),
+      serious: exprUrl('frost-spirit', 'serious'),
+      surprised: exprUrl('frost-spirit', 'surprised'),
+      sad: exprUrl('frost-spirit', 'sad'),
+      angry: exprUrl('frost-spirit', 'angry'),
+      confused: exprUrl('frost-spirit', 'confused'),
+    },
+    poses: {
+      'casting-magic': { frame: 'casting-magic', url: poseUrl('frost-spirit', 'casting-magic'), w: 284, h: 259, anchorX: 0.47904, anchorY: 0.99228, facing: 'right', isSingleKeyframe: true },
+      healing: { frame: 'healing', url: poseUrl('frost-spirit', 'healing'), w: 260, h: 265, anchorX: 0.46299, anchorY: 0.97736, facing: 'front', isSingleKeyframe: true },
+      teleport: { frame: 'teleport', url: poseUrl('frost-spirit', 'teleport'), w: 317, h: 231, anchorX: 0.57731, anchorY: 0.98701, facing: 'right', isSingleKeyframe: true },
+      'idle-float': { frame: 'idle-float', url: poseUrl('frost-spirit', 'idle-float'), w: 193, h: 266, anchorX: 0.50381, anchorY: 0.96992, facing: 'front', isSingleKeyframe: true },
+      disappear: { frame: 'disappear', url: poseUrl('frost-spirit', 'disappear'), w: 291, h: 237, anchorX: 0.58679, anchorY: 0.9789, facing: 'right', isSingleKeyframe: true },
+    },
+    states: {
+      idle: { frame: 'idle-float' },
+      float: { frame: 'idle-float' },
+      cast: { frame: 'casting-magic' },
+      attack: { frame: 'casting-magic' },
+      heal: { frame: 'healing' },
+      teleport: { frame: 'teleport' },
+      walk: { frame: 'teleport', isFallback: true, note: 'Floating guide uses teleport dash pose for horizontal travel.' },
+      disappear: { frame: 'disappear' },
+    },
+    animationLimitations: [
+      'Single keyframe pose per magical state (no multi-frame hover or cast cycle).',
+    ],
+  },
+
+  'dark-crystal-stalker': {
+    id: 'dark-crystal-stalker',
+    displayName: 'Dark Crystal Stalker',
+    role: 'enemy',
+    world: 'frostfall',
+    placementApproved: true,
+    legacyTextureKey: 'slime-0',
+    sourceSheetUrl: '/assets/aistudio/file_000000005fec821080a095de89537602_1384e967.png',
+    atlasKey: 'char-dark-crystal-stalker',
+    atlasImageUrl: `${CHAR_BASE}/dark-crystal-stalker/atlas.png`,
+    atlasJsonUrl: `${CHAR_BASE}/dark-crystal-stalker/atlas.json`,
+    atlasSize: [1576, 279],
+    recommendedDisplayScale: 0.36,
+    physicsBody: { width: 125, height: 90 },
+    turnarounds: {
+      front: poseUrl('dark-crystal-stalker', 'front'),
+      side: poseUrl('dark-crystal-stalker', 'side'),
+      back: poseUrl('dark-crystal-stalker', 'back'),
+    },
+    expressions: {},
+    poses: {
+      idle: { frame: 'idle', url: poseUrl('dark-crystal-stalker', 'idle'), w: 160, h: 135, anchorX: 0.53631, anchorY: 0.99259, facing: 'front', isSingleKeyframe: true },
+      walk: { frame: 'walk', url: poseUrl('dark-crystal-stalker', 'walk'), w: 198, h: 129, anchorX: 0.5403, anchorY: 0.99225, facing: 'right', isSingleKeyframe: true },
+      run: { frame: 'run', url: poseUrl('dark-crystal-stalker', 'run'), w: 232, h: 130, anchorX: 0.51783, anchorY: 0.99231, facing: 'right', isSingleKeyframe: true },
+      'attack-swipe': { frame: 'attack-swipe', url: poseUrl('dark-crystal-stalker', 'attack-swipe'), w: 363, h: 156, anchorX: 0.46823, anchorY: 0.98718, facing: 'right', isSingleKeyframe: true },
+      'jump-attack': { frame: 'jump-attack', url: poseUrl('dark-crystal-stalker', 'jump-attack'), w: 330, h: 156, anchorX: 0.50276, anchorY: 0.98718, facing: 'right', isSingleKeyframe: true },
+      'get-hit': { frame: 'get-hit', url: poseUrl('dark-crystal-stalker', 'get-hit'), w: 265, h: 135, anchorX: 0.45622, anchorY: 0.99259, facing: 'right', isSingleKeyframe: true },
+      defeat: { frame: 'defeat', url: poseUrl('dark-crystal-stalker', 'defeat'), w: 340, h: 111, anchorX: 0.48795, anchorY: 0.98198, facing: 'right', isSingleKeyframe: true },
+    },
+    states: {
+      idle: { frame: 'idle' },
+      walk: { frame: 'walk' },
+      run: { frame: 'run' },
+      attack: { frame: 'attack-swipe' },
+      'jump-attack': { frame: 'jump-attack' },
+      hurt: { frame: 'get-hit' },
+      defeat: { frame: 'defeat' },
+    },
+    animationLimitations: [
+      'Single keyframe pose per state (walk/run/attack/hit/defeat are 1 frame each).',
+    ],
+  },
+
+  'dark-crystal-beast': {
+    id: 'dark-crystal-beast',
+    displayName: 'Dark Crystal Beast',
+    role: 'mini-boss',
+    world: 'frostfall',
+    placementApproved: false,
+    legacyTextureKey: null,
+    sourceSheetUrl: '/assets/aistudio/file_000000005fec821080a095de89537602_1384e967.png',
+    atlasKey: 'char-dark-crystal-beast',
+    atlasImageUrl: `${CHAR_BASE}/dark-crystal-beast/atlas.png`,
+    atlasJsonUrl: `${CHAR_BASE}/dark-crystal-beast/atlas.json`,
+    atlasSize: [1535, 176],
+    recommendedDisplayScale: 0.85,
+    physicsBody: { width: 175, height: 130 },
+    turnarounds: {
+      front: poseUrl('dark-crystal-beast', 'front'),
+      side: poseUrl('dark-crystal-beast', 'side'),
+      back: poseUrl('dark-crystal-beast', 'back'),
+    },
+    expressions: {},
+    poses: {
+      idle: { frame: 'idle', url: poseUrl('dark-crystal-beast', 'idle'), w: 261, h: 168, anchorX: 0.5553, anchorY: 0.9524, facing: 'front', isSingleKeyframe: true },
+      walk: { frame: 'walk', url: poseUrl('dark-crystal-beast', 'walk'), w: 274, h: 151, anchorX: 0.6131, anchorY: 0.9603, facing: 'right', isSingleKeyframe: true },
+      run: { frame: 'run', url: poseUrl('dark-crystal-beast', 'run'), w: 271, h: 150, anchorX: 0.65, anchorY: 0.96, facing: 'right', isSingleKeyframe: true },
+      'attack-charge': { frame: 'attack-charge', url: poseUrl('dark-crystal-beast', 'attack-charge'), w: 215, h: 165, anchorX: 0.494, anchorY: 0.9697, facing: 'front', isSingleKeyframe: true },
+      roar: { frame: 'roar', url: poseUrl('dark-crystal-beast', 'roar'), w: 213, h: 167, anchorX: 0.5857, anchorY: 0.9641, facing: 'right', isSingleKeyframe: true },
+      'tail-slam': { frame: 'tail-slam', url: poseUrl('dark-crystal-beast', 'tail-slam'), w: 273, h: 150, anchorX: 0.5875, anchorY: 0.9467, facing: 'right', isSingleKeyframe: true },
+    },
+    states: {
+      idle: { frame: 'idle' },
+      walk: { frame: 'walk' },
+      run: { frame: 'run' },
+      charge: { frame: 'attack-charge' },
+      attack: { frame: 'attack-charge' },
+      roar: { frame: 'roar' },
+      slam: { frame: 'tail-slam' },
+      hurt: { frame: 'roar', isFallback: true, note: 'No dedicated get-hit pose on reference sheet.' },
+      defeat: { frame: 'tail-slam', isFallback: true, note: 'No dedicated defeat pose on reference sheet.' },
+    },
+    animationLimitations: [
+      'Mini-boss level placement is NOT approved yet; keep unspawned in levels.',
+      'Missing dedicated get-hit and defeat poses on the reference sheet.',
+      'walk and attack-charge have subtle dark under-chest shadow due to dark volcanic stone tone.',
+      'Single keyframe pose per state.',
+    ],
+  },
+};
+
+export const ALL_CHARACTER_ASSET_IDS: CharacterAssetId[] = Object.keys(
+  CHARACTER_ASSET_REGISTRY
+) as CharacterAssetId[];
+
+export const APPROVED_CHARACTER_ASSET_IDS: CharacterAssetId[] = ALL_CHARACTER_ASSET_IDS.filter(
+  (id) => CHARACTER_ASSET_REGISTRY[id].placementApproved
+);
+
+export function getCharacterSpec(id: CharacterAssetId): CharacterAssetSpec {
+  return CHARACTER_ASSET_REGISTRY[id];
+}
+
+export function getExpressionUrl(
+  id: CharacterAssetId,
+  expression: CharacterExpressionKey
+): string | null {
+  const spec = CHARACTER_ASSET_REGISTRY[id];
+  return spec.expressions[expression] ?? spec.expressions.neutral ?? spec.expressions.closeup ?? null;
+}
+
+export function resolveCharacterFrame(
+  id: CharacterAssetId,
+  state: CharacterAnimState
+): CharacterFrameMeta | null {
+  const spec = CHARACTER_ASSET_REGISTRY[id];
+  const mapping = spec.states[state] ?? spec.states.idle;
+  if (!mapping) return null;
+  return spec.poses[mapping.frame] ?? null;
+}
+
+/**
+ * Queues Phaser 4 Texture Atlas loads in a scene's preload() without forcing unused assets
+ * or altering Lofi's existing asset loading pipeline.
+ */
+export function preloadCharacterAtlases(
+  scene: Phaser.Scene,
+  ids: CharacterAssetId[] = ALL_CHARACTER_ASSET_IDS
+): void {
+  for (const id of ids) {
+    const spec = CHARACTER_ASSET_REGISTRY[id];
+    if (!scene.textures.exists(spec.atlasKey)) {
+      scene.load.atlas(spec.atlasKey, spec.atlasImageUrl, spec.atlasJsonUrl);
+    }
+  }
+}

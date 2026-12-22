@@ -1,5 +1,4 @@
 import Phaser from 'phaser';
-import { getLevelById } from '../data/levels';
 import { soundFx } from '../utils/audio';
 import { BasePlatformScene } from './BasePlatformScene';
 
@@ -33,21 +32,18 @@ export class RescueScene extends BasePlatformScene {
   }
 
   public create() {
-    const levelCfg = getLevelById(this.launchData.levelId);
     this.worldWidth = 3000;
     this.worldHeight = 720;
     this.objectiveTotal = 3;
     this.objectiveCount = 0;
-    this.objectiveLabel = levelCfg.objectiveTitle || 'Rescue 3 Villagers';
+    this.objectiveLabel = 'Rescue 3 Villagers';
     this.lastCheckpoint = { x: 110, y: 495 };
     this.cages = [];
     this.swayingBridge = [];
     this.exitUnlocked = false;
 
     this.setupCommonWorld('bg-rescue', 'tile-snow-night');
-    this.flashHint(
-      `${levelCfg.code}: ${levelCfg.title} — Press E / HELP near each cage to rescue 3 Villagers!`
-    );
+    this.flashHint('Cross the moonlit ruins and press E / USE near each cage to rescue 3 Villagers!');
   }
 
   protected buildLevel(tileKey: string) {
@@ -70,28 +66,25 @@ export class RescueScene extends BasePlatformScene {
     });
     this.spawnCoinArc(475, 545, 4, 52);
 
-    const levelCfg = getLevelById(this.launchData.levelId);
-    const speedBonus = Math.min(45, Math.max(0, levelCfg.recommendedPower - 5) * 4);
-
     // 3. First Guard Bastion + Villager #1
     this.addGroundRun(tileKey, 790, 610, 8); // 790..1302
-    this.spawnSlime(950, 570, 820, 1210, 88 + speedBonus);
+    this.spawnSlime(950, 570, 820, 1210, 88);
     this.createCage(1, 1140, 573, 'Scout Pip', 'Free them, my guy! They need your help!');
 
     // 4. Central Ruined Watchtower + Villager #2 (115px rise, cleanly reachable without slime bounce)
     this.addGroundRun(tileKey, 1390, 570, 9); // 1390..1966
     this.addGroundRun(tileKey, 1520, 455, 5); // elevated tower platform
     this.spawnSpikes(1430, 570, 1);
-    this.spawnSlime(1740, 530, 1540, 1910, 96 + speedBonus);
+    this.spawnSlime(1740, 530, 1540, 1910, 96);
     this.shardsGroup.create(1570, 405, 'sui-shard');
     this.createCage(2, 1740, 418, 'Builder Mara', 'Watch the shadow slimes below!');
 
     // 5. Far Cliff Prison + Villager #3
     this.addGroundRun(tileKey, 2070, 590, 13); // 2070..2902
     this.spawnSpikes(2130, 590, 1);
-    this.spawnSlime(2320, 550, 2210, 2560, 102 + speedBonus);
+    this.spawnSlime(2320, 550, 2210, 2560, 102);
     this.spawnCoinArc(2260, 495, 4, 46);
-    this.createCage(3, 2490, 553, 'Elder Bram', 'Unlock the cage with E or HELP!');
+    this.createCage(3, 2490, 553, 'Elder Bram', 'Unlock the cage with E or USE!');
 
     // 6. Moonlit Escape Portal (activates once 3/3 rescued; bottom flush at y=590)
     this.exitPortal = this.physics.add.sprite(2805, 506, 'portal-arch');
@@ -184,16 +177,9 @@ export class RescueScene extends BasePlatformScene {
           this.flashHint(`Villager Rescued! (${this.objectiveCount}/${this.objectiveTotal}) +35 Coins`);
         }
         this.pushHud(true);
-        return;
+        break;
       }
     }
-
-    soundFx.click();
-    this.flashHint(
-      this.objectiveCount >= this.objectiveTotal
-        ? 'All 3 Villagers Rescued! Head right into the Moonlit Exit Portal!'
-        : `Stand close to a locked cage, then press E / HELP! (${this.objectiveCount}/${this.objectiveTotal} freed)`
-    );
   }
 
   protected updateSceneSpecific(time: number) {
@@ -206,16 +192,7 @@ export class RescueScene extends BasePlatformScene {
       plankBody.setVelocityY((targetY - plank.y) * 10);
     });
 
-    // Checkpoint milestones (groundTopY - 110 for tall Lofi feet clearance)
-    if (this.player.x > 820 && this.lastCheckpoint.x < 820) {
-      this.lastCheckpoint = { x: 840, y: 495 };
-    }
-    if (this.player.x > 1420 && this.lastCheckpoint.x < 1420) {
-      this.lastCheckpoint = { x: 1460, y: 455 };
-    }
-    if (this.player.x > 2100 && this.lastCheckpoint.x < 2100) {
-      this.lastCheckpoint = { x: 2110, y: 475 };
-    }
+    // Safe ground checkpoints are tracked dynamically in BasePlatformScene (well clear of spikes/abyss/enemies).
 
     // Proximity comic speech bubble
     const pBody = this.player.body as Phaser.Physics.Arcade.Body;

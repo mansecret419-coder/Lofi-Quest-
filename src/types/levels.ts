@@ -1,6 +1,12 @@
-import type { GameMode } from './game.ts';
+import { GameMode } from './game';
 
-export type IslandId = 'frostpeak' | 'moonruins' | 'glaciercitadel';
+export type IslandId = 'frostpeak' | 'tundra' | 'frostfall' | 'moonruins';
+
+export interface BossPhaseInfo {
+  phase: number;
+  title: string;
+  description: string;
+}
 
 export interface LevelConfig {
   id: string;
@@ -11,8 +17,16 @@ export interface LevelConfig {
   mode: GameMode;
   title: string;
   subtitle: string;
+  storyIntro: string;
+  objectivesList: string[];
   objectiveTitle: string;
   objectiveTotal: number;
+  endingText: string;
+  endingQuote?: string;
+  closingLine?: string;
+  isBoss?: boolean;
+  bossName?: string;
+  bossPhases?: BossPhaseInfo[];
   playableInVerticalSlice: boolean;
   recommendedPower: number;
   rewardCoins: number;
@@ -21,8 +35,12 @@ export interface LevelConfig {
 
 export interface IslandConfig {
   id: IslandId;
+  worldNumber: number;
   name: string;
+  worldLabel: string;
   subtitle: string;
-  biome: 'alpine_day' | 'twilight_ruins' | 'citadel_summit';
+  description: string;
+  mode: GameMode;
+  biome: 'alpine_day' | 'frozen_tundra' | 'frostfall_valley' | 'twilight_ruins';
   levels: LevelConfig[];
 }

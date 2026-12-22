@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  CloudUpload,
+  Link2,
   RefreshCw,
   Settings,
   ShieldCheck,
@@ -16,11 +18,10 @@ import { COSMETIC_CATALOG } from '../../data/cosmetics';
 import { formatShortAddress } from '../../services/sui/dappKit';
 import { loadKioskListings } from '../../services/sui/kiosk';
 import { beginZkLoginOAuth } from '../../services/sui/zklogin';
+import { uploadSaveToWalrus } from '../../services/storage/walrus';
 import { LeaderboardEntry, PlayerProfile, PlayerSettings } from '../../types/game';
 import { ConfigStatusResponse, KioskListingItem } from '../../types/sui';
-import type { WalletBindOutcome, WalletSwitchPrompt } from '../../App';
 import { GoldCoinIcon, SuiDropletIcon } from '../common/LofiArtwork';
-import { AudioSettingsPanel } from '../settings/AudioSettingsPanel';
 import { soundFx } from '../../utils/audio';
 
 /* ------------------------------------------------------------------ */
@@ -33,9 +34,7 @@ export function MarketplaceModal({
   onClose,
 }: {
   profile: PlayerProfile;
-  onUnlockLocalCosmetic: (
-    skinId: string
-  ) => Promise<{ success: boolean; message: string }> | { success: boolean; message: string };
+  onUnlockLocalCosmetic: (skinId: string) => { success: boolean; message: string };
   onOpenSetupDiagnostics: () => void;
   onClose: () => void;
 }) {
@@ -44,7 +43,6 @@ export function MarketplaceModal({
   const [listings, setListings] = useState<KioskListingItem[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [unlockingId, setUnlockingId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -114,18 +112,12 @@ export function MarketplaceModal({
                     </div>
                     <button
                       type="button"
-                      disabled={unlockingId !== null}
-                      onClick={async () => {
+                      onClick={() => {
                         soundFx.click();
-                        setUnlockingId(skin.id);
-                        try {
-                          const res = await onUnlockLocalCosmetic(skin.id);
-                          setNotice(res.message);
-                        } finally {
-                          setUnlockingId(null);
-                        }
+                        const res = onUnlockLocalCosmetic(skin.id);
+                        setNotice(res.message);
                       }}
-                      className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 font-black text-xs"
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs"
                     >
                       {equipped ? 'EQUIPPED' : owned ? 'EQUIP' : `${skin.priceCoins} COINS`}
                     </button>
@@ -224,11 +216,11 @@ export function MarketplaceModal({
 /* 2. LEADERBOARD MODAL (Backed by /api/leaderboard)                  */
 /* ------------------------------------------------------------------ */
 export function LeaderboardModal({ onClose }: { onClose: () => void }) {
-  const [modeFilter, setModeFilter] = useState<'all' | 'story' | 'rescue' | 'survival'>('all');
+  const [modeFilter, setModeFilter] = useState<'all' | 'story' | 'rescue'>('all');
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchBoard = async (mode: 'all' | 'story' | 'rescue' | 'survival') => {
+  const fetchBoard = async (mode: 'all' | 'story' | 'rescue') => {
     setLoading(true);
     try {
       const qs = mode === 'all' ? '' : `?mode=${mode}`;
@@ -248,7 +240,7 @@ export function LeaderboardModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-5 flex flex-col gap-3.5">
+      <div className="navy-panel rounded-2xl max-w-xl w-full p-5 flex flex-col gap-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Trophy className="w-5 h-5 text-amber-300" />
@@ -271,9 +263,9 @@ export function LeaderboardModal({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex gap-1.5 flex-wrap">
-            {(['all', 'story', 'rescue', 'survival'] as const).map((m) => (
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex gap-1.5">
+            {(['all', 'story', 'rescue'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -335,7 +327,7 @@ export function LeaderboardModal({ onClose }: { onClose: () => void }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 3. SETTINGS MODAL (In-Game Pause & Quick Overlay)                  */
+/* 3. SETTINGS MODAL (Audio, Controls, Account Upgrade, Walrus)       */
 /* ------------------------------------------------------------------ */
 export function SettingsModal({
   profile,
@@ -352,53 +344,149 @@ export function SettingsModal({
   onDisconnectAccount: () => void;
   onClose: () => void;
 }) {
+  const [walrusMsg, setWalrusMsg] = useState<string | null>(null);
+  const s = profile.settings;
+  const activeAddr = profile.walletAddress || profile.zkLoginAddress;
+
+  const handleWalrusBackup = async () => {
+    soundFx.click();
+    const res = await uploadSaveToWalrus({
+      name: profile.name,
+      level: profile.level,
+      xp: profile.xp,
+      coins: profile.coins,
+      completedLevelIds: profile.completedLevelIds,
+    });
+    setWalrusMsg(res.message);
+  };
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-      <div className="navy-panel rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-4 sm:p-5 flex flex-col gap-3.5">
-        <div className="flex items-center justify-between gap-2">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="navy-panel rounded-2xl max-w-md w-full p-5 flex flex-col gap-3.5">
+        <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Settings className="w-5 h-5 text-cyan-300" />
-            <div>
-              <h2 className="font-display font-bold text-xl sm:text-2xl text-white leading-none">
-                AUDIO &amp; GAME SETTINGS
-              </h2>
-              <p className="text-[11px] text-sky-200/75 font-semibold mt-0.5">
-                Changes apply immediately without restarting your current level.
-              </p>
-            </div>
+            <h2 className="font-display font-bold text-2xl text-white">SETTINGS</h2>
           </div>
           <button
             type="button"
-            onClick={() => {
-              soundFx.click();
-              onClose();
-            }}
+            onClick={onClose}
             aria-label="Close settings"
-            className="min-w-[36px] min-h-[36px] p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200 flex items-center justify-center"
+            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <AudioSettingsPanel
-          profile={profile}
-          onUpdateSettings={onUpdateSettings}
-          onOpenAccountLink={onOpenAccountLink}
-          onOpenSetupDiagnostics={onOpenSetupDiagnostics}
-          onDisconnectAccount={onDisconnectAccount}
-        />
+        {/* Audio Toggle + SFX Slider */}
+        <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-extrabold text-white">Sound Effects</span>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ ...s, soundEnabled: !s.soundEnabled })}
+              className={`px-3 py-1 rounded-lg text-xs font-black ${
+                s.soundEnabled ? 'bg-emerald-400 text-slate-950' : 'bg-slate-700 text-slate-200'
+              }`}
+            >
+              {s.soundEnabled ? 'ON' : 'MUTED'}
+            </button>
+          </div>
+          <label className="flex items-center justify-between gap-3 text-xs font-bold text-sky-200/80">
+            <span>SFX Volume</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={s.sfxVolume}
+              onChange={(e) => onUpdateSettings({ ...s, sfxVolume: Number(e.target.value) })}
+              className="w-36 accent-cyan-400"
+            />
+          </label>
+        </div>
 
-        <div className="flex justify-end pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.click();
-              onClose();
-            }}
-            className="gold-cta min-h-[40px] px-5 py-2 rounded-xl font-display font-bold text-sm text-slate-950"
-          >
-            Done
-          </button>
+        {/* Gameplay Controls & Accessibility */}
+        <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-extrabold text-white">On-Screen Touch Pad</span>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({
+                  ...s,
+                  showTouchControls: s.showTouchControls === 'keyboard_only' ? 'auto' : 'keyboard_only',
+                })
+              }
+              className="px-3 py-1 rounded-lg bg-sky-500/25 border border-sky-300/45 text-xs font-extrabold text-cyan-200"
+            >
+              {s.showTouchControls === 'keyboard_only' ? 'Hidden (KB Only)' : 'Visible'}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-extrabold text-white">Reduced Motion</span>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ ...s, reducedMotion: !s.reducedMotion })}
+              className={`px-3 py-1 rounded-lg text-xs font-black ${
+                s.reducedMotion ? 'bg-cyan-400 text-slate-950' : 'bg-slate-800 text-sky-200'
+              }`}
+            >
+              {s.reducedMotion ? 'ENABLED' : 'STANDARD'}
+            </button>
+          </div>
+        </div>
+
+        {/* Account & Optional Cloud/Walrus */}
+        <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3 flex flex-col gap-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-extrabold text-white">Explorer Account</span>
+            <span className="font-mono-num text-cyan-300 font-bold">
+              {activeAddr ? formatShortAddress(activeAddr) : 'Guest (Local Save)'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onOpenAccountLink}
+              className="py-1.5 px-2.5 rounded-lg bg-cyan-400/20 hover:bg-cyan-400/35 border border-cyan-300/50 text-xs font-extrabold text-cyan-100 flex items-center justify-center gap-1"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              {activeAddr ? 'Switch Link' : 'Upgrade Guest'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleWalrusBackup}
+              className="py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/40 text-xs font-extrabold text-sky-100 flex items-center justify-center gap-1"
+            >
+              <CloudUpload className="w-3.5 h-3.5" />
+              Walrus Backup
+            </button>
+          </div>
+
+          {walrusMsg && <p className="text-[11px] text-amber-200 leading-snug">{walrusMsg}</p>}
+
+          <div className="flex items-center justify-between pt-1">
+            <button
+              type="button"
+              onClick={onOpenSetupDiagnostics}
+              className="text-[11px] font-bold text-cyan-300 underline"
+            >
+              Sui Environment Status
+            </button>
+            {activeAddr && (
+              <button
+                type="button"
+                onClick={onDisconnectAccount}
+                className="text-[11px] font-bold text-rose-300 hover:text-rose-200"
+              >
+                Disconnect to Guest
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -411,62 +499,22 @@ export function SettingsModal({
 export function AccountLinkModal({
   profile,
   onUpgradeToWallet,
-  onConfirmWalletSwitch,
   onClose,
 }: {
   profile: PlayerProfile;
-  onUpgradeToWallet: (address: string) => Promise<WalletBindOutcome>;
-  onConfirmWalletSwitch: (switchToken: string) => Promise<WalletBindOutcome>;
+  onUpgradeToWallet: (address: string) => void;
   onClose: () => void;
 }) {
   const connection = useWalletConnection();
   const dAppKit = useDAppKit();
   const [connectOpen, setConnectOpen] = useState(false);
-  const [signing, setSigning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [pendingSwitch, setPendingSwitch] = useState<WalletSwitchPrompt | null>(null);
 
-  const verifyAndBind = async (address: string) => {
-    setSigning(true);
-    setPendingSwitch(null);
-    setMessage('Requesting wallet signature to verify ownership...');
-    try {
-      const outcome = await onUpgradeToWallet(address);
-      if (outcome.requiresConfirmation && outcome.switchPrompt) {
-        setPendingSwitch(outcome.switchPrompt);
-        setMessage(null);
-        return;
-      }
-      if (!outcome.ok) {
-        setMessage(outcome.message || 'Wallet verification did not complete.');
-        return;
-      }
-      onClose();
-    } finally {
-      setSigning(false);
-    }
-  };
-
-  const handleConfirmSwitch = async () => {
-    if (!pendingSwitch) return;
-    setSigning(true);
-    try {
-      const outcome = await onConfirmWalletSwitch(pendingSwitch.switchToken);
-      if (outcome.ok) {
-        setPendingSwitch(null);
-        onClose();
-      } else {
-        setMessage(outcome.message || 'Could not switch to existing wallet account.');
-      }
-    } finally {
-      setSigning(false);
-    }
-  };
-
-  const handleLinkWallet = async () => {
+  const handleLinkWallet = () => {
     soundFx.click();
     if (connection.isConnected && connection.account?.address) {
-      await verifyAndBind(connection.account.address);
+      onUpgradeToWallet(connection.account.address);
+      onClose();
       return;
     }
     setConnectOpen(true);
@@ -474,7 +522,7 @@ export function AccountLinkModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5 flex flex-col gap-3">
+      <div className="navy-panel rounded-2xl max-w-md w-full p-5 flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="font-display font-bold text-2xl text-white">UPGRADE ACCOUNT</h2>
           <button
@@ -488,75 +536,18 @@ export function AccountLinkModal({
         </div>
 
         <p className="text-xs text-sky-200/85 leading-relaxed">
-          Upgrading an unused Sui Wallet keeps your current Guest Lv. {profile.level},{' '}
-          <span className="font-mono-num font-bold text-amber-300">{profile.coins} Coins</span>, and Rescue progress. If the wallet already owns a saved account, you will be asked before switching (balances never merge).
+          Linking a Sui Wallet or zkLogin identity preserves all your local XP (Lv. {profile.level}),{' '}
+          <span className="font-mono-num font-bold text-amber-300">{profile.coins} Coins</span>, relics, and unlocked stages.
         </p>
-
-        {pendingSwitch && (
-          <div className="rounded-xl bg-amber-500/15 border border-amber-300/60 p-3 flex flex-col gap-2 text-xs text-amber-100">
-            <div className="font-extrabold text-amber-200">
-              Wallet Already Linked to an Existing Account
-            </div>
-            <p className="text-[11px] leading-snug">
-              {pendingSwitch.message}
-              {(pendingSwitch.guestSummary.pendingQuests ?? 0) > 0
-                ? ' Pending Guest rewards stay separate and cannot be merged into an existing wallet account.'
-                : ''}
-            </p>
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <div className="rounded-lg bg-[#071326] border border-sky-400/35 p-2">
-                <div className="font-black text-sky-200">Current Guest</div>
-                <div>Lv. {pendingSwitch.guestSummary.level} &bull; {pendingSwitch.guestSummary.coins} Coins</div>
-                {(pendingSwitch.guestSummary.pendingQuests ?? 0) > 0 && (
-                  <div className="text-amber-300 font-bold">
-                    +{pendingSwitch.guestSummary.pendingCoins ?? 0} Pending Coins ({pendingSwitch.guestSummary.pendingQuests} quests)
-                  </div>
-                )}
-                <div>{pendingSwitch.guestSummary.completedStages} stages cleared</div>
-              </div>
-              <div className="rounded-lg bg-[#071326] border border-cyan-400/45 p-2">
-                <div className="font-black text-cyan-200">
-                  Wallet ({formatShortAddress(pendingSwitch.walletAddress)})
-                </div>
-                <div>Lv. {pendingSwitch.existingWalletSummary.level} &bull; {pendingSwitch.existingWalletSummary.coins} Coins</div>
-                <div>{pendingSwitch.existingWalletSummary.completedStages} stages cleared</div>
-              </div>
-            </div>
-            <div className="flex gap-2 pt-1">
-              <button
-                type="button"
-                disabled={signing}
-                onClick={() => {
-                  setPendingSwitch(null);
-                  setMessage('Kept current Guest account.');
-                }}
-                className="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-100 font-bold text-xs"
-              >
-                Cancel (Stay Guest)
-              </button>
-              <button
-                type="button"
-                disabled={signing}
-                onClick={handleConfirmSwitch}
-                className="flex-1 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs"
-              >
-                Switch to Wallet Account
-              </button>
-            </div>
-          </div>
-        )}
 
         <button
           type="button"
-          disabled={signing}
           onClick={handleLinkWallet}
-          className="w-full py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:opacity-60 text-slate-950 font-black text-sm flex items-center justify-center gap-2"
+          className="w-full py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-sm flex items-center justify-center gap-2"
         >
           <Wallet className="w-4 h-4" />
-          {signing
-            ? 'Signing Wallet Challenge...'
-            : connection.isConnected && connection.account
-            ? `Verify & Bind Wallet (${formatShortAddress(connection.account.address)})`
+          {connection.isConnected && connection.account
+            ? `Bind Wallet (${formatShortAddress(connection.account.address)})`
             : 'Connect Sui Wallet'}
         </button>
 
@@ -569,7 +560,7 @@ export function AccountLinkModal({
             }}
             className="py-2 px-3 rounded-xl bg-white text-slate-950 font-extrabold text-xs"
           >
-            Google zkLogin (Preview)
+            Link Google zkLogin
           </button>
           <button
             type="button"
@@ -579,13 +570,9 @@ export function AccountLinkModal({
             }}
             className="py-2 px-3 rounded-xl bg-slate-900 border border-sky-400/40 text-white font-extrabold text-xs"
           >
-            Apple zkLogin (Preview)
+            Link Apple zkLogin
           </button>
         </div>
-
-        <p className="text-[11px] text-amber-200/85 leading-snug">
-          Note: zkLogin server-side JWT &amp; ZK proof verification is incomplete. Only Guest sessions and signed Sui Wallets authenticate server Coin and Rescue records.
-        </p>
 
         {connection.isConnected && (
           <button
@@ -609,8 +596,9 @@ export function AccountLinkModal({
         <SuiWalletPickerModal
           open={connectOpen}
           onClose={() => setConnectOpen(false)}
-          onConnected={async (addr) => {
-            await verifyAndBind(addr);
+          onConnected={(addr) => {
+            onUpgradeToWallet(addr);
+            onClose();
           }}
         />
       </div>
@@ -636,11 +624,11 @@ export function SuiDiagnosticsModal({
           detail: `Connected target: ${configStatus.network.toUpperCase()} via SuiGrpcClient`,
         },
         {
-          label: 'zkLogin (Client Preview Only — Server Auth Incomplete)',
-          ready: false,
+          label: 'zkLogin (Google / Apple OAuth)',
+          ready: configStatus.zkLogin.ready,
           detail: configStatus.zkLogin.ready
-            ? 'Client OAuth/Prover env detected, but server-side zkLogin JWT & ZK proof verification is not implemented yet.'
-            : `Server auth incomplete; client missing: ${configStatus.zkLogin.missing.join(', ')}`,
+            ? 'OAuth Client + Prover/Salt configured'
+            : `Missing: ${configStatus.zkLogin.missing.join(', ')}`,
         },
         {
           label: 'Sui Kiosk & TransferPolicy',
@@ -668,7 +656,7 @@ export function SuiDiagnosticsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 flex flex-col gap-3.5">
+      <div className="navy-panel rounded-2xl max-w-lg w-full p-5 flex flex-col gap-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-cyan-300" />
