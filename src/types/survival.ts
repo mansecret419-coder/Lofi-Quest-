@@ -91,13 +91,16 @@ export interface SurvivalPlatformDef {
 
 export interface SurvivalHazardDef {
   id: string;
-  kind: 'spikes' | 'swinging_log' | 'melt_pool';
+  kind: 'spikes' | 'swinging_log' | 'hanging_log' | 'melt_pool';
   x: number;
   y: number;
   width?: number;
+  height?: number;
   damagePct: number;
   slowPct?: number;
   swingRadius?: number;
+  /** When true, aligns collision hitbox directly onto baked map artwork instead of drawing placeholder shapes. */
+  invisible?: boolean;
 }
 
 export interface SurvivalCollisionRect {
@@ -142,6 +145,8 @@ export interface SurvivalMappedArtDef {
   collisions: SurvivalCollisionRect[];
   staircases: SurvivalStaircaseDef[];
   energyPortal: SurvivalEnergyPortalDef;
+  /** Optional list of multiple portals sharing the SAME single once-per-wave refill rule. */
+  energyPortals?: SurvivalEnergyPortalDef[];
   upperPortal?: { x: number; floorY: number };
 }
 
@@ -214,6 +219,50 @@ export interface SurvivalWavePlan {
   isMilestoneWave: boolean;
 }
 
+export type SurvivalWaveTransitionPhase =
+  | 'none'
+  | 'wave_cleared'
+  | 'countdown'
+  | 'next_wave'
+  | 'final_victory';
+
+export interface SurvivalWaveTransitionSnapshot {
+  phase: SurvivalWaveTransitionPhase;
+  clearedWave: number;
+  nextWave: number;
+  countdownValue: number;
+  phaseElapsedMs: number;
+  phaseDurationMs: number;
+}
+
+export type FrostmawAnimationKey =
+  | 'entrance'
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'ground_slam'
+  | 'ice_blast'
+  | 'dive_attack'
+  | 'flight'
+  | 'takeoff'
+  | 'landing'
+  | 'hurt'
+  | 'defeat';
+
+export interface FrostmawBossHudSnapshot {
+  active: boolean;
+  name: string;
+  subtitle: string;
+  wave: number;
+  hpPct: number; // 0..100
+  state: FrostmawAnimationKey | 'inactive';
+  entering: boolean;
+  defeated: boolean;
+  hurtFlash: boolean;
+  warningTitle: string;
+  warningSubtitle: string;
+}
+
 export interface SurvivalHudSnapshot {
   battlegroundId: SurvivalBattlegroundId;
   battlegroundName: string;
@@ -237,6 +286,8 @@ export interface SurvivalHudSnapshot {
   abilityCooldownsMs: Record<SurvivalAbilityId, number>;
   abilityMaxCooldownsMs: Record<SurvivalAbilityId, number>;
   specialBeastActive: boolean;
+  waveTransition?: SurvivalWaveTransitionSnapshot;
+  boss?: FrostmawBossHudSnapshot;
 }
 
 export interface SurvivalRunResult {

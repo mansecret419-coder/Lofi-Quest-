@@ -107,46 +107,178 @@ export const SURVIVAL_BATTLEGROUNDS: readonly SurvivalBattlegroundDef[] = [
   {
     id: 'frozen_tundra',
     name: 'Frozen Tundra',
-    subtitle: 'Moonlit cracked ice, melt pools, swinging logs & 2 special Guardians.',
+    subtitle: 'Moonlit ruins, wooden bridges, hanging traps, spikes, caves & twin snowflake portals.',
     difficultyLabel: 'Challenging',
     biome: 'moonlit_tundra',
     backdropKey: 'bg-rescue',
-    tintHex: 0xc4b5fd,
-    skyOverlayHex: 'rgba(30, 27, 75, 0.25)',
-    worldWidth: 2496,
-    worldHeight: 760,
-    spawnPoint: { x: 1248, y: 500 },
+    tintHex: 0xffffff,
+    skyOverlayHex: 'rgba(30, 27, 75, 0.08)',
+    worldWidth: Math.round(2048 * 1.35), // 2765 (exact 8:3)
+    worldHeight: Math.round(768 * 1.35), // 1037 (exact 8:3)
+    // Spawn safely on the upper-left portal plateau beside the first Snowflake Portal
+    spawnPoint: { x: Math.round(240 * 1.35), y: Math.round(150 * 1.35) },
     spawnEdges: [
-      { x: 130, y: 530 },
-      { x: 2360, y: 530 },
-      { x: 700, y: 400 },
-      { x: 1800, y: 400 },
+      // Upper-center ruin & upper-right watchtower
+      { x: Math.round(720 * 1.35), y: Math.round(188 * 1.35) },
+      { x: Math.round(1580 * 1.35), y: Math.round(188 * 1.35) },
+      // Middle-left cave & middle-right cave
+      { x: Math.round(140 * 1.35), y: Math.round(355 * 1.35) },
+      { x: Math.round(1880 * 1.35), y: Math.round(355 * 1.35) },
+      // Lower-left floor & lower-right cave
+      { x: Math.round(260 * 1.35), y: Math.round(628 * 1.35) },
+      { x: Math.round(1900 * 1.35), y: Math.round(568 * 1.35) },
     ],
-    skySpawnY: { min: 140, max: 310 },
-    platforms: [
-      { id: 'ft-floor', x: 0, y: 632, widthTiles: 39, kind: 'solid' },
-      { id: 'ft-west-ice', x: 220, y: 508, widthTiles: 5, kind: 'unstable', prop: 'ruin' },
-      { id: 'ft-mid-west', x: 640, y: 428, widthTiles: 4, kind: 'bridge' },
-      { id: 'ft-center', x: 1000, y: 508, widthTiles: 7, kind: 'solid', prop: 'arch' },
-      { id: 'ft-center-top', x: 1120, y: 382, widthTiles: 4, kind: 'unstable' },
-      { id: 'ft-mid-east', x: 1560, y: 428, widthTiles: 4, kind: 'bridge' },
-      { id: 'ft-east-ice', x: 1940, y: 508, widthTiles: 5, kind: 'unstable', prop: 'cave' },
-    ],
+    skySpawnY: { min: Math.round(85 * 1.35), max: Math.round(520 * 1.35) },
+    // Kept empty so no generic tiles or procedural props cover the approved artwork
+    platforms: [],
+    landmarks: [],
     hazards: [
-      { id: 'ft-spikes-1', kind: 'spikes', x: 540, y: 632, width: 96, damagePct: 6 },
-      { id: 'ft-melt-1', kind: 'melt_pool', x: 880, y: 632, width: 120, damagePct: 4, slowPct: 26 },
-      { id: 'ft-log-1', kind: 'swinging_log', x: 1248, y: 210, swingRadius: 155, damagePct: 8 },
-      { id: 'ft-melt-2', kind: 'melt_pool', x: 1540, y: 632, width: 120, damagePct: 4, slowPct: 26 },
-      { id: 'ft-spikes-2', kind: 'spikes', x: 1860, y: 632, width: 96, damagePct: 6 },
+      // Ground & elevated spike traps (reuses existing 6% Survival Mode spike damage)
+      {
+        id: 'ft-spikes-upper-right',
+        kind: 'spikes',
+        x: Math.round(1207 * 1.35),
+        y: Math.round(312 * 1.35),
+        width: Math.round(132 * 1.35),
+        damagePct: 6,
+        invisible: true,
+      },
+      {
+        id: 'ft-spikes-mid-left',
+        kind: 'spikes',
+        x: Math.round(565 * 1.35),
+        y: Math.round(524 * 1.35),
+        width: Math.round(150 * 1.35),
+        damagePct: 6,
+        invisible: true,
+      },
+      {
+        id: 'ft-spikes-bottom-center',
+        kind: 'spikes',
+        x: Math.round(925 * 1.35),
+        y: Math.round(726 * 1.35),
+        width: Math.round(90 * 1.35),
+        damagePct: 6,
+        invisible: true,
+      },
+      // Two suspended spiked log traps matching the artwork (reuses existing 8% log damage)
+      {
+        id: 'ft-hanging-log-mid',
+        kind: 'hanging_log',
+        x: Math.round(968 * 1.35),
+        y: Math.round(632 * 1.35),
+        width: Math.round(108 * 1.35),
+        height: Math.round(28 * 1.35),
+        damagePct: 8,
+        invisible: true,
+      },
+      {
+        id: 'ft-hanging-log-right',
+        kind: 'hanging_log',
+        x: Math.round(1390 * 1.35),
+        y: Math.round(492 * 1.35),
+        width: Math.round(112 * 1.35),
+        height: Math.round(28 * 1.35),
+        damagePct: 8,
+        invisible: true,
+      },
+      // Lower-right swinging spiked mace flail anchored to the timber gantry beam (8% damage)
+      {
+        id: 'ft-swinging-mace-right',
+        kind: 'swinging_log',
+        x: Math.round(1620 * 1.35),
+        y: Math.round(438 * 1.35),
+        swingRadius: Math.round(115 * 1.35),
+        damagePct: 8,
+        invisible: true,
+      },
     ],
-    landmarks: [
-      { kind: 'tree', x: 160, y: 632, scale: 1 },
-      { kind: 'ruin', x: 380, y: 508, scale: 1.05 },
-      { kind: 'arch', x: 1248, y: 508, scale: 1.1 },
-      { kind: 'tree', x: 1460, y: 632, scale: 0.9 },
-      { kind: 'cave', x: 2120, y: 508, scale: 1.05 },
-      { kind: 'tree', x: 2350, y: 632, scale: 1 },
-    ],
+    mappedArt: {
+      textureKey: 'srv-map-frozen-tundra',
+      url: '/assets/aistudio/IMG_2443_00b1993a.png',
+      nativeWidth: 2048,
+      nativeHeight: 768,
+      uniformScale: 1.35,
+      cameraZoom: 0.9,
+      // Keep energyPortal pointing at lower portal for backward compatibility
+      energyPortal: {
+        id: 'ft-portal-lower',
+        label: 'Lower Snowflake Portal',
+        x: Math.round(1374 * 1.35),
+        floorY: Math.round(678 * 1.35),
+        width: Math.round(105 * 1.35),
+        height: Math.round(98 * 1.35),
+      },
+      // BOTH portals share the SAME single once-per-wave refill opportunity
+      energyPortals: [
+        {
+          id: 'ft-portal-upper-left',
+          label: 'Upper Snowflake Portal',
+          x: Math.round(173 * 1.35),
+          floorY: Math.round(212 * 1.35),
+          width: Math.round(100 * 1.35),
+          height: Math.round(96 * 1.35),
+        },
+        {
+          id: 'ft-portal-lower',
+          label: 'Lower Snowflake Portal',
+          x: Math.round(1374 * 1.35),
+          floorY: Math.round(678 * 1.35),
+          width: Math.round(105 * 1.35),
+          height: Math.round(98 * 1.35),
+        },
+      ],
+      staircases: [
+        // Stepped stone passage connecting Middle-Center Pillar down-right to the Lower Portal deck
+        {
+          id: 'ft-mid-to-lower-steps',
+          startX: Math.round(1020 * 1.35),
+          startY: Math.round(466 * 1.35),
+          endX: Math.round(1200 * 1.35),
+          endY: Math.round(678 * 1.35),
+          steps: 10,
+        },
+      ],
+      collisions: [
+        // ---- UPPER TIER (one-way platforms; real drop gap between x=1055..1200) ----
+        { id: 'ft-f1-left-portal', x: 0, y: Math.round(212 * 1.35), width: Math.round(380 * 1.35), height: 20, oneWay: true, tier: 'upper' },
+        { id: 'ft-f1-upper-bridge', x: Math.round(380 * 1.35), y: Math.round(247 * 1.35), width: Math.round(225 * 1.35), height: 18, oneWay: true, tier: 'upper' },
+        { id: 'ft-f1-center-ruin', x: Math.round(605 * 1.35), y: Math.round(247 * 1.35), width: Math.round(215 * 1.35), height: 20, oneWay: true, tier: 'upper' },
+        { id: 'ft-f1-center-step', x: Math.round(820 * 1.35), y: Math.round(292 * 1.35), width: Math.round(235 * 1.35), height: 20, oneWay: true, tier: 'upper' },
+        // Real gap x=1055..1200 (196px world width) leading down toward center ledges & lower portal
+        { id: 'ft-f1-right-spikes', x: Math.round(1200 * 1.35), y: Math.round(312 * 1.35), width: Math.round(240 * 1.35), height: 20, oneWay: true, tier: 'upper' },
+        { id: 'ft-f1-watchtower', x: Math.round(1440 * 1.35), y: Math.round(244 * 1.35), width: Math.round(270 * 1.35), height: 20, oneWay: true, tier: 'upper' },
+        { id: 'ft-f1-far-right', x: Math.round(1710 * 1.35), y: Math.round(215 * 1.35), width: Math.round(338 * 1.35), height: 20, oneWay: true, tier: 'upper' },
+
+        // ---- TRAVERSAL STEPPING LEDGES (matching visible center stone slab & wooden tower/gantry crossbeams) ----
+        // Every vertical climb step is <= 143px (< Lofi's ~153.9px max jump height)
+        { id: 'ft-float-left-upper-beam', x: Math.round(310 * 1.35), y: Math.round(312 * 1.35), width: Math.round(110 * 1.35), height: 16, oneWay: true, tier: 'floating' },
+        { id: 'ft-float-left-lower-beam', x: Math.round(310 * 1.35), y: Math.round(590 * 1.35), width: Math.round(110 * 1.35), height: 16, oneWay: true, tier: 'floating' },
+        { id: 'ft-float-center-stone', x: Math.round(1090 * 1.35), y: Math.round(384 * 1.35), width: Math.round(155 * 1.35), height: 18, oneWay: true, tier: 'floating' },
+        { id: 'ft-float-right-gantry-beam', x: Math.round(1660 * 1.35), y: Math.round(520 * 1.35), width: Math.round(105 * 1.35), height: 16, oneWay: true, tier: 'floating' },
+
+        // ---- MIDDLE TIER (wooden bridges, caves & rocky spike sections; real drop gaps preserved) ----
+        { id: 'ft-f2-left-cave', x: 0, y: Math.round(412 * 1.35), width: Math.round(275 * 1.35), height: 20, oneWay: true, tier: 'middle' },
+        // Real chasm x=275..365 (122px world width) between left cave & wooden bridge
+        { id: 'ft-f2-mid-bridge', x: Math.round(365 * 1.35), y: Math.round(496 * 1.35), width: Math.round(200 * 1.35), height: 18, oneWay: true, tier: 'middle' },
+        { id: 'ft-f2-mid-spikes', x: Math.round(565 * 1.35), y: Math.round(524 * 1.35), width: Math.round(195 * 1.35), height: 20, oneWay: true, tier: 'middle' },
+        // Real drop shaft x=760..825 (88px world width) above bottom spikes & hanging log
+        { id: 'ft-f2-center-pillar', x: Math.round(825 * 1.35), y: Math.round(466 * 1.35), width: Math.round(235 * 1.35), height: 20, oneWay: true, tier: 'middle' },
+        // Real central opening x=1060..1495 (stairwell & hanging spiked log zone above lower Snowflake Portal)
+        { id: 'ft-f2-right-gantry', x: Math.round(1495 * 1.35), y: Math.round(414 * 1.35), width: Math.round(215 * 1.35), height: 18, oneWay: true, tier: 'middle' },
+        { id: 'ft-f2-right-cave', x: Math.round(1710 * 1.35), y: Math.round(412 * 1.35), width: Math.round(338 * 1.35), height: 20, oneWay: true, tier: 'middle' },
+
+        // ---- LOWER TIER (solid terrain preventing fall-out-of-world; follows visible elevation steps) ----
+        { id: 'ft-f3-lower-left', x: 0, y: Math.round(688 * 1.35), width: Math.round(468 * 1.35), height: Math.round(80 * 1.35), oneWay: false, tier: 'lower' },
+        { id: 'ft-f3-lower-center', x: Math.round(468 * 1.35), y: Math.round(726 * 1.35), width: Math.round(612 * 1.35), height: Math.round(42 * 1.35), oneWay: false, tier: 'lower' },
+        { id: 'ft-f3-lower-portal-deck', x: Math.round(1080 * 1.35), y: Math.round(678 * 1.35), width: Math.round(630 * 1.35), height: Math.round(90 * 1.35), oneWay: false, tier: 'lower' },
+        { id: 'ft-f3-lower-right-cave', x: Math.round(1710 * 1.35), y: Math.round(625 * 1.35), width: Math.round(338 * 1.35), height: Math.round(143 * 1.35), oneWay: false, tier: 'lower' },
+
+        // ---- OUTER BOUNDARY WALLS ----
+        { id: 'ft-wall-left-outer', x: -32, y: 0, width: 32, height: Math.round(768 * 1.35), oneWay: false, tier: 'wall' },
+        { id: 'ft-wall-right-outer', x: Math.round(2048 * 1.35), y: 0, width: 32, height: Math.round(768 * 1.35), oneWay: false, tier: 'wall' },
+      ],
+    },
     specialGuardians: ['frost_demon', 'frost_wraith'],
     accentColor: '#a78bfa',
     badgeColor: '#6366f1',
@@ -154,46 +286,151 @@ export const SURVIVAL_BATTLEGROUNDS: readonly SurvivalBattlegroundDef[] = [
   {
     id: 'frostfall',
     name: 'Frostfall',
-    subtitle: 'Ruined frontier, collapsing ledges, crystal caves & aerial swarms.',
+    subtitle: 'Sunlit thawing ruins, waterfalls, suspension bridges, flooded paths, spikes & twin portals.',
     difficultyLabel: 'Intense',
     biome: 'stormy_frostfall',
     backdropKey: 'bg-rescue',
-    tintHex: 0x67e8f9,
-    skyOverlayHex: 'rgba(8, 47, 73, 0.32)',
-    worldWidth: 2560,
-    worldHeight: 760,
-    spawnPoint: { x: 1280, y: 500 },
+    tintHex: 0xffffff,
+    skyOverlayHex: 'rgba(14, 116, 144, 0.04)',
+    worldWidth: Math.round(2066 * 1.35), // 2789 (exact 2.7148:1)
+    worldHeight: Math.round(761 * 1.35), // 1027 (exact 2.7148:1)
+    // Safe spawn on upper-left abandoned building plateau beside the Upper-Left Snowflake Portal
+    spawnPoint: { x: Math.round(295 * 1.35), y: Math.round(165 * 1.35) },
     spawnEdges: [
-      { x: 130, y: 530 },
-      { x: 2430, y: 530 },
-      { x: 640, y: 390 },
-      { x: 1920, y: 390 },
+      // Upper tier — broken stone arch & watchtower
+      { x: Math.round(720 * 1.35), y: Math.round(200 * 1.35) },
+      { x: Math.round(1840 * 1.35), y: Math.round(190 * 1.35) },
+      // Middle tier — central bridge & right cave
+      { x: Math.round(900 * 1.35), y: Math.round(405 * 1.35) },
+      { x: Math.round(1780 * 1.35), y: Math.round(445 * 1.35) },
+      // Lower tier — left cave & lower wooden bridge
+      { x: Math.round(170 * 1.35), y: Math.round(618 * 1.35) },
+      { x: Math.round(780 * 1.35), y: Math.round(598 * 1.35) },
     ],
-    skySpawnY: { min: 130, max: 330 },
-    platforms: [
-      { id: 'ff-floor', x: 0, y: 632, widthTiles: 40, kind: 'solid' },
-      { id: 'ff-west-ruin', x: 180, y: 508, widthTiles: 5, kind: 'solid', prop: 'ruin' },
-      { id: 'ff-west-drop', x: 540, y: 440, widthTiles: 4, kind: 'collapsing' },
-      { id: 'ff-mid-bridge', x: 840, y: 372, widthTiles: 4, kind: 'bridge' },
-      { id: 'ff-center', x: 1120, y: 508, widthTiles: 5, kind: 'solid', prop: 'watchtower' },
-      { id: 'ff-east-bridge', x: 1480, y: 372, widthTiles: 4, kind: 'bridge' },
-      { id: 'ff-east-drop', x: 1780, y: 440, widthTiles: 4, kind: 'collapsing' },
-      { id: 'ff-east-cave', x: 2080, y: 508, widthTiles: 5, kind: 'solid', prop: 'crystal' },
-    ],
+    skySpawnY: { min: Math.round(80 * 1.35), max: Math.round(520 * 1.35) },
+    // Kept empty so no generic tiles or procedural props cover the approved Frostfall artwork
+    platforms: [],
+    landmarks: [],
     hazards: [
-      { id: 'ff-spikes-1', kind: 'spikes', x: 660, y: 632, width: 96, damagePct: 6 },
-      { id: 'ff-spikes-2', kind: 'spikes', x: 1820, y: 632, width: 96, damagePct: 6 },
+      // Central elevated spike section (reuses existing 6% Survival Mode spike damage)
+      {
+        id: 'ff-spikes-center',
+        kind: 'spikes',
+        x: Math.round(1095 * 1.35),
+        y: Math.round(444 * 1.35),
+        width: Math.round(165 * 1.35),
+        damagePct: 6,
+        invisible: true,
+      },
+      // Flooded lower melt-water channels (reuses existing melt_pool rules: 4% tick damage / 26% chill slow)
+      // Subtle translucent shimmer leaves the painted blue water fully visible
+      {
+        id: 'ff-water-lower-left',
+        kind: 'melt_pool',
+        x: Math.round(380 * 1.35),
+        y: Math.round(718 * 1.35),
+        width: Math.round(195 * 1.35),
+        damagePct: 4,
+        slowPct: 26,
+        invisible: true,
+      },
+      {
+        id: 'ff-water-lower-center',
+        kind: 'melt_pool',
+        x: Math.round(1005 * 1.35),
+        y: Math.round(718 * 1.35),
+        width: Math.round(115 * 1.35),
+        damagePct: 4,
+        slowPct: 26,
+        invisible: true,
+      },
+      {
+        id: 'ff-water-lower-right',
+        kind: 'melt_pool',
+        x: Math.round(1530 * 1.35),
+        y: Math.round(708 * 1.35),
+        width: Math.round(536 * 1.35),
+        damagePct: 4,
+        slowPct: 26,
+        invisible: true,
+      },
     ],
-    landmarks: [
-      { kind: 'ruin', x: 300, y: 508, scale: 1.1 },
-      { kind: 'crystal', x: 760, y: 632, scale: 1.05 },
-      { kind: 'waterfall', x: 1030, y: 632, scale: 1.1 },
-      { kind: 'watchtower', x: 1280, y: 508, scale: 1.1 },
-      { kind: 'crystal', x: 1620, y: 632, scale: 1.1 },
-      { kind: 'cave', x: 2220, y: 508, scale: 1.1 },
-      { kind: 'tree', x: 120, y: 632, scale: 0.95 },
-      { kind: 'tree', x: 2440, y: 632, scale: 1 },
-    ],
+    mappedArt: {
+      textureKey: 'srv-map-frostfall',
+      url: '/assets/aistudio/IMG_2444_186389ba.png',
+      nativeWidth: 2066,
+      nativeHeight: 761,
+      uniformScale: 1.35,
+      cameraZoom: 0.9,
+      // Backward-compatible primary portal reference
+      energyPortal: {
+        id: 'ff-portal-lower',
+        label: 'Lower Snowflake Portal',
+        x: Math.round(1232 * 1.35),
+        floorY: Math.round(668 * 1.35),
+        width: Math.round(102 * 1.35),
+        height: Math.round(98 * 1.35),
+      },
+      // BOTH Frostfall Snowflake Portals share ONE single once-per-wave refill opportunity
+      energyPortals: [
+        {
+          id: 'ff-portal-upper-left',
+          label: 'Upper Snowflake Portal',
+          x: Math.round(228 * 1.35),
+          floorY: Math.round(230 * 1.35),
+          width: Math.round(98 * 1.35),
+          height: Math.round(96 * 1.35),
+        },
+        {
+          id: 'ff-portal-lower',
+          label: 'Lower Snowflake Portal',
+          x: Math.round(1232 * 1.35),
+          floorY: Math.round(668 * 1.35),
+          width: Math.round(102 * 1.35),
+          height: Math.round(98 * 1.35),
+        },
+      ],
+      staircases: [],
+      collisions: [
+        // ---- UPPER TIER (one-way platforms preserving bridges, ruins & watchtower) ----
+        { id: 'ff-f1-left-building', x: 0, y: Math.round(230 * 1.35), width: Math.round(375 * 1.35), height: 20, oneWay: true, tier: 'upper' },
+        { id: 'ff-f1-left-bridge', x: Math.round(375 * 1.35), y: Math.round(248 * 1.35), width: Math.round(215 * 1.35), height: 18, oneWay: true, tier: 'upper' },
+        { id: 'ff-f1-left-arch', x: Math.round(590 * 1.35), y: Math.round(256 * 1.35), width: Math.round(265 * 1.35), height: 20, oneWay: true, tier: 'upper' },
+        { id: 'ff-f1-center-bridge', x: Math.round(855 * 1.35), y: Math.round(292 * 1.35), width: Math.round(460 * 1.35), height: 18, oneWay: true, tier: 'upper' },
+        { id: 'ff-f1-right-arch', x: Math.round(1315 * 1.35), y: Math.round(270 * 1.35), width: Math.round(355 * 1.35), height: 20, oneWay: true, tier: 'upper' },
+        { id: 'ff-f1-watchtower', x: Math.round(1670 * 1.35), y: Math.round(250 * 1.35), width: Math.round(396 * 1.35), height: 20, oneWay: true, tier: 'upper' },
+
+        // ---- STEPPING LEDGES (connecting lower/middle/upper tiers cleanly within 153.9px jump height) ----
+        { id: 'ff-float-waterfall-top-step', x: Math.round(420 * 1.35), y: Math.round(300 * 1.35), width: Math.round(140 * 1.35), height: 16, oneWay: true, tier: 'floating' },
+        { id: 'ff-float-waterfall-low-step', x: Math.round(560 * 1.35), y: Math.round(452 * 1.35), width: Math.round(135 * 1.35), height: 16, oneWay: true, tier: 'floating' },
+        { id: 'ff-float-melting-ice', x: Math.round(370 * 1.35), y: Math.round(506 * 1.35), width: Math.round(155 * 1.35), height: 18, oneWay: true, tier: 'floating' },
+        { id: 'ff-float-lower-mid-step', x: Math.round(1310 * 1.35), y: Math.round(590 * 1.35), width: Math.round(150 * 1.35), height: 18, oneWay: true, tier: 'floating' },
+        { id: 'ff-float-right-mid-step', x: Math.round(1560 * 1.35), y: Math.round(582 * 1.35), width: Math.round(150 * 1.35), height: 18, oneWay: true, tier: 'floating' },
+        { id: 'ff-float-right-arch-step', x: Math.round(1470 * 1.35), y: Math.round(465 * 1.35), width: Math.round(150 * 1.35), height: 18, oneWay: true, tier: 'floating' },
+        { id: 'ff-float-right-arch-top', x: Math.round(1410 * 1.35), y: Math.round(380 * 1.35), width: Math.round(125 * 1.35), height: 16, oneWay: true, tier: 'floating' },
+
+        // ---- MIDDLE TIER (waterfall terrace, central bridge, spike platform & right cave) ----
+        // Real drop opening x=0..375 beside left waterfall & lower-left cave
+        { id: 'ff-f2-waterfall-ledge', x: Math.round(375 * 1.35), y: Math.round(382 * 1.35), width: Math.round(340 * 1.35), height: 20, oneWay: true, tier: 'middle' },
+        { id: 'ff-f2-center-bridge', x: Math.round(715 * 1.35), y: Math.round(465 * 1.35), width: Math.round(345 * 1.35), height: 18, oneWay: true, tier: 'middle' },
+        { id: 'ff-f2-center-spikes', x: Math.round(1060 * 1.35), y: Math.round(444 * 1.35), width: Math.round(255 * 1.35), height: 20, oneWay: true, tier: 'middle' },
+        // Real drop gap x=1315..1345 leading down toward lower portal deck
+        { id: 'ff-f2-right-cave', x: Math.round(1345 * 1.35), y: Math.round(506 * 1.35), width: Math.round(721 * 1.35), height: 20, oneWay: true, tier: 'middle' },
+
+        // ---- LOWER TIER (solid foundation: left cave, flooded channels, dry bridge & portal deck) ----
+        { id: 'ff-f3-left-cave', x: 0, y: Math.round(676 * 1.35), width: Math.round(380 * 1.35), height: Math.round(85 * 1.35), oneWay: false, tier: 'lower' },
+        { id: 'ff-f3-flood-left', x: Math.round(380 * 1.35), y: Math.round(718 * 1.35), width: Math.round(195 * 1.35), height: Math.round(43 * 1.35), oneWay: false, tier: 'lower' },
+        { id: 'ff-f3-lower-bridge', x: Math.round(575 * 1.35), y: Math.round(656 * 1.35), width: Math.round(430 * 1.35), height: 20, oneWay: true, tier: 'lower' },
+        // Flooded channel directly beneath lower wooden bridge & center gap
+        { id: 'ff-f3-flood-center', x: Math.round(575 * 1.35), y: Math.round(718 * 1.35), width: Math.round(545 * 1.35), height: Math.round(43 * 1.35), oneWay: false, tier: 'lower' },
+        { id: 'ff-f3-portal-deck', x: Math.round(1120 * 1.35), y: Math.round(668 * 1.35), width: Math.round(410 * 1.35), height: Math.round(93 * 1.35), oneWay: false, tier: 'lower' },
+        { id: 'ff-f3-flood-right', x: Math.round(1530 * 1.35), y: Math.round(708 * 1.35), width: Math.round(536 * 1.35), height: Math.round(53 * 1.35), oneWay: false, tier: 'lower' },
+
+        // ---- OUTER BOUNDARY WALLS ----
+        { id: 'ff-wall-left-outer', x: -32, y: 0, width: 32, height: Math.round(761 * 1.35), oneWay: false, tier: 'wall' },
+        { id: 'ff-wall-right-outer', x: Math.round(2066 * 1.35), y: 0, width: 32, height: Math.round(761 * 1.35), oneWay: false, tier: 'wall' },
+      ],
+    },
     accentColor: '#22d3ee',
     badgeColor: '#0891b2',
   },

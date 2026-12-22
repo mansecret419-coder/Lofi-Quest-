@@ -171,6 +171,7 @@ export function GameScreen({
       width: 1280,
       height: 720,
       backgroundColor: '#1e163b',
+      audio: { noAudio: true },
       scale: {
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH,

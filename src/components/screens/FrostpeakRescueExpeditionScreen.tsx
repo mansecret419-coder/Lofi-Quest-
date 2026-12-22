@@ -675,6 +675,7 @@ export function FrostpeakRescueExpeditionScreen({
       width: 1280,
       height: 720,
       backgroundColor: EXPEDITION_AREAS[rescueStateRef.current.currentArea].skyTopColor,
+      audio: { noAudio: true },
       scale: {
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH,

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
@@ -24,6 +25,7 @@ import {
   SURVIVAL_HEALTH_PER_HEART,
   SURVIVAL_MAX_HEARTS,
   SURVIVAL_MAX_WAVES,
+  SURVIVAL_REWARDS,
 } from '../../data/survivalConfig';
 import { SurvivalScene, SurvivalTouchState } from '../../game/SurvivalScene';
 import { submitSurvivalLeaderboardScore } from '../../services/rescue/rescueApi';
@@ -179,6 +181,7 @@ export function SurvivalGameScreen({
       width: 1280,
       height: 720,
       backgroundColor: bgDef.biome === 'alpine_day' ? '#60a5fa' : '#0f172a',
+      audio: { noAudio: true },
       scale: {
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH,
@@ -401,6 +404,42 @@ export function SurvivalGameScreen({
               </span>
             )}
           </div>
+
+          {/* Dedicated Frostmaw Boss Health Bar (strictly separate from Enemies: N) */}
+          {!result && hud.boss?.active && !hud.boss.defeated && (
+            <div
+              className={`mt-1 w-[210px] sm:w-[270px] md:w-[320px] rounded-xl bg-[#160b2e]/94 border-2 px-2.5 py-1.5 shadow-xl transition-all duration-100 ${
+                hud.boss.hurtFlash
+                  ? 'border-fuchsia-200 srv-boss-bar-hurt scale-[1.02]'
+                  : 'border-purple-400/90'
+              }`}
+              aria-label={`Boss ${hud.boss.name} health ${hud.boss.hpPct} percent`}
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px] leading-none mb-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-display font-black tracking-wide text-purple-200 text-stroke-dark truncate">
+                    {hud.boss.name}
+                  </span>
+                  <span className="hidden sm:inline text-[9px] font-extrabold uppercase tracking-wider text-fuchsia-300/90 truncate">
+                    &bull; {hud.boss.subtitle}
+                  </span>
+                </div>
+                <span className="font-mono-num font-black text-white shrink-0">
+                  {hud.boss.hpPct}%
+                </span>
+              </div>
+              <div className="relative h-3 rounded-full bg-[#090416] border border-purple-300/60 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-150 ${
+                    hud.boss.hurtFlash
+                      ? 'bg-gradient-to-r from-white via-fuchsia-300 to-cyan-200'
+                      : 'bg-gradient-to-r from-purple-600 via-fuchsia-500 to-cyan-400'
+                  }`}
+                  style={{ width: `${Math.max(0, Math.min(100, hud.boss.hpPct))}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Top-Right: Pause Button */}
@@ -423,6 +462,117 @@ export function SurvivalGameScreen({
           </button>
         </div>
       </div>
+
+      {/* Prominent Non-Blocking Frostmaw Entrance Warning Banner */}
+      {!result && !paused && hud.boss?.entering && (
+        <div
+          key={`boss-warn-${hud.boss.wave}`}
+          className="absolute inset-x-0 top-[24%] sm:top-[22%] z-20 flex justify-center px-3 pointer-events-none"
+          aria-live="assertive"
+        >
+          <div className="srv-boss-warning-anim max-w-xl w-full rounded-2xl bg-gradient-to-b from-[#2a0b24]/95 via-[#180a2f]/95 to-[#0c112b]/95 border-3 border-rose-400/95 px-4 py-2.5 sm:px-6 sm:py-3.5 text-center flex flex-col items-center gap-1">
+            <div className="flex items-center justify-center gap-2 text-rose-300">
+              <AlertTriangle className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 drop-shadow-[0_0_8px_rgba(251,113,133,0.9)]" />
+              <h2 className="font-display font-black text-sm sm:text-lg md:text-xl tracking-wide text-amber-200 text-stroke-dark leading-tight uppercase">
+                {hud.boss.warningTitle}
+              </h2>
+              <AlertTriangle className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 drop-shadow-[0_0_8px_rgba(251,113,133,0.9)]" />
+            </div>
+            <p className="font-display font-extrabold text-[11px] sm:text-xs md:text-sm tracking-wider text-fuchsia-100 uppercase">
+              {hud.boss.warningSubtitle}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Centered Wave Completion / 5s Countdown / Next Wave Overlay (non-blocking so Lofi can move freely) */}
+      {!result && !paused && hud.waveTransition && hud.waveTransition.phase !== 'none' && (
+        <div
+          className="absolute inset-0 z-20 flex flex-col items-center justify-center pointer-events-none px-4 pb-10 sm:pb-6"
+          aria-live="polite"
+        >
+          {hud.waveTransition.phase === 'wave_cleared' && (
+            <div
+              key={`cleared-${hud.waveTransition.clearedWave}`}
+              className="srv-wave-cleared-anim relative flex flex-col items-center gap-1.5 text-center"
+            >
+              <div className="absolute -inset-x-10 -inset-y-6 rounded-full bg-amber-300/20 blur-2xl" />
+              <Sparkles className="srv-sparkle-burst-anim absolute -top-5 -left-8 w-8 h-8 text-amber-200 drop-shadow-[0_0_8px_rgba(253,224,71,0.8)]" />
+              <Sparkles className="srv-sparkle-burst-anim absolute -top-4 -right-9 w-7 h-7 text-cyan-200 drop-shadow-[0_0_8px_rgba(125,211,252,0.85)]" />
+              <div className="relative px-6 py-2.5 sm:px-8 sm:py-3 rounded-2xl bg-[#0a2142]/88 border-3 border-amber-300/90 shadow-[0_10px_28px_rgba(3,9,20,0.75)]">
+                <h2 className="font-display font-black text-3xl sm:text-4xl md:text-5xl text-amber-300 text-stroke-title tracking-wide srv-banner-glow-gold leading-none">
+                  WAVE {hud.waveTransition.clearedWave} CLEARED!
+                </h2>
+              </div>
+              <div className="relative flex items-center gap-2 px-4 py-1 rounded-full bg-[#07162e]/92 border-2 border-cyan-300/75 text-xs sm:text-sm font-extrabold text-white shadow-lg">
+                <GoldCoinIcon className="w-4 h-4" />
+                <span className="text-amber-200">+{SURVIVAL_REWARDS.coinsPerWaveCleared} Coins</span>
+                {hud.activeBeasts > 0 && (
+                  <span className="text-fuchsia-200">
+                    &bull; {hud.activeBeasts} Beast{hud.activeBeasts === 1 ? '' : 's'} roaming
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {hud.waveTransition.phase === 'countdown' && (
+            <div className="flex flex-col items-center gap-1 sm:gap-1.5 text-center">
+              <div className="px-4 py-1 sm:px-5 sm:py-1.5 rounded-xl bg-[#091c38]/90 border-2 border-cyan-300/80 shadow-[0_6px_18px_rgba(3,9,20,0.65)]">
+                <span className="font-display font-extrabold text-xs sm:text-sm md:text-base tracking-widest text-cyan-100 uppercase text-stroke-dark">
+                  Next Wave Starts In...
+                </span>
+              </div>
+              <div
+                key={`cd-${hud.waveTransition.clearedWave}-${hud.waveTransition.countdownValue}`}
+                className={`srv-countdown-pop-anim font-display font-black leading-none select-none font-mono-num text-stroke-title ${
+                  hud.waveTransition.countdownValue === 1
+                    ? 'text-7xl sm:text-8xl md:text-9xl text-amber-300 srv-banner-glow-gold'
+                    : hud.waveTransition.countdownValue === 2
+                    ? 'text-6xl sm:text-7xl md:text-8xl text-sky-200 srv-banner-glow-cyan'
+                    : 'text-6xl sm:text-7xl md:text-8xl text-white srv-banner-glow-cyan'
+                }`}
+              >
+                {hud.waveTransition.countdownValue}
+              </div>
+            </div>
+          )}
+
+          {hud.waveTransition.phase === 'next_wave' && hud.waveTransition.nextWave > 0 && (
+            <div
+              key={`next-${hud.waveTransition.nextWave}`}
+              className="srv-next-wave-anim relative flex flex-col items-center text-center"
+            >
+              <div className="absolute -inset-x-10 -inset-y-5 rounded-full bg-cyan-400/20 blur-2xl" />
+              <div className="relative px-7 py-2.5 sm:px-9 sm:py-3 rounded-2xl bg-[#0a2142]/88 border-3 border-cyan-300 shadow-[0_10px_28px_rgba(3,9,20,0.75)]">
+                <h2 className="font-display font-black text-3xl sm:text-4xl md:text-5xl text-cyan-200 text-stroke-title tracking-wider srv-banner-glow-cyan leading-none">
+                  WAVE {hud.waveTransition.nextWave}
+                </h2>
+              </div>
+            </div>
+          )}
+
+          {hud.waveTransition.phase === 'final_victory' && (
+            <div
+              key="final-victory"
+              className="srv-victory-banner-anim relative flex flex-col items-center gap-2 text-center"
+            >
+              <div className="absolute -inset-x-12 -inset-y-8 rounded-full bg-amber-300/25 blur-2xl" />
+              <div className="relative px-7 py-3 sm:px-10 sm:py-4 rounded-2xl bg-[#0b2345]/92 border-3 border-amber-300 shadow-[0_12px_32px_rgba(3,9,20,0.82)] flex flex-col items-center gap-1">
+                <div className="flex items-center gap-2 text-amber-200">
+                  <Trophy className="w-7 h-7 sm:w-8 sm:h-8 drop-shadow-[0_0_8px_rgba(250,204,21,0.75)]" />
+                  <span className="font-display font-black text-sm sm:text-base tracking-widest uppercase">
+                    Survival Victory!
+                  </span>
+                </div>
+                <h2 className="font-display font-black text-3xl sm:text-4xl md:text-5xl text-amber-300 text-stroke-title tracking-wide srv-banner-glow-gold leading-none">
+                  WAVE {hud.waveTransition.clearedWave} CONQUERED!
+                </h2>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Transient Wave / Event Hint */}
       {hud.hintText && !result && (

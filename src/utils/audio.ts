@@ -38,40 +38,98 @@ class SoundManager {
   private musicLoopTimer: number | null = null;
   private musicStep = 0;
   private audioUnlocked = false;
+  private audioRetryAfterMs = 0;
+
+  private teardownContext() {
+    const oldCtx = this.ctx;
+    this.ctx = null;
+    this.masterGain = null;
+    this.musicGain = null;
+    this.sfxGain = null;
+    if (oldCtx && oldCtx.state !== 'closed') {
+      try {
+        oldCtx.close().catch(() => {});
+      } catch {
+        // Ignore teardown errors when audio device failed to initialize
+      }
+    }
+  }
+
+  private handleAudioFailure() {
+    // Back off so a missing or locked OS audio device does not spam errors
+    this.audioRetryAfterMs = Date.now() + 15_000;
+    this.teardownContext();
+    if (this.musicLoopTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.musicLoopTimer);
+      this.musicLoopTimer = null;
+    }
+  }
+
+  private resumeContextSafely(ctx: AudioContext) {
+    if (ctx.state !== 'suspended') return;
+    try {
+      const p = ctx.resume();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          this.handleAudioFailure();
+        });
+      }
+    } catch {
+      this.handleAudioFailure();
+    }
+  }
 
   private getOrCreateContext(createIfNeeded = true): AudioContext | null {
     if (typeof window === 'undefined') return null;
+    if (this.ctx && this.ctx.state === 'closed') {
+      this.teardownContext();
+    }
     if (!this.ctx && createIfNeeded) {
+      if (Date.now() < this.audioRetryAfterMs) return null;
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
-      this.musicGain = this.ctx.createGain();
-      this.sfxGain = this.ctx.createGain();
+      try {
+        const ctx = new AudioCtx();
+        const masterGain = ctx.createGain();
+        const musicGain = ctx.createGain();
+        const sfxGain = ctx.createGain();
 
-      this.musicGain.connect(this.masterGain);
-      this.sfxGain.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
-      this.applyGains();
+        musicGain.connect(masterGain);
+        sfxGain.connect(masterGain);
+        masterGain.connect(ctx.destination);
+
+        this.ctx = ctx;
+        this.masterGain = masterGain;
+        this.musicGain = musicGain;
+        this.sfxGain = sfxGain;
+        this.applyGains();
+      } catch {
+        this.handleAudioFailure();
+        return null;
+      }
     }
     if (this.ctx && this.ctx.state === 'suspended' && this.audioUnlocked) {
-      this.ctx.resume().catch(() => {});
+      this.resumeContextSafely(this.ctx);
     }
     return this.ctx;
   }
 
   private applyGains() {
-    if (!this.ctx || !this.masterGain || !this.musicGain || !this.sfxGain) return;
-    const now = this.ctx.currentTime;
-    const master = Math.max(0, Math.min(1, this.settings.masterVolume));
-    const music = this.settings.musicEnabled ? Math.max(0, Math.min(1, this.settings.musicVolume)) * 0.24 : 0;
-    const sfx = this.settings.soundEnabled ? Math.max(0, Math.min(1, this.settings.sfxVolume)) : 0;
+    if (!this.ctx || this.ctx.state === 'closed' || !this.masterGain || !this.musicGain || !this.sfxGain) return;
+    try {
+      const now = this.ctx.currentTime;
+      const master = Math.max(0, Math.min(1, this.settings.masterVolume));
+      const music = this.settings.musicEnabled ? Math.max(0, Math.min(1, this.settings.musicVolume)) * 0.24 : 0;
+      const sfx = this.settings.soundEnabled ? Math.max(0, Math.min(1, this.settings.sfxVolume)) : 0;
 
-    this.masterGain.gain.setTargetAtTime(master, now, 0.025);
-    this.musicGain.gain.setTargetAtTime(music, now, 0.04);
-    this.sfxGain.gain.setTargetAtTime(sfx, now, 0.02);
+      this.masterGain.gain.setTargetAtTime(master, now, 0.025);
+      this.musicGain.gain.setTargetAtTime(music, now, 0.04);
+      this.sfxGain.gain.setTargetAtTime(sfx, now, 0.02);
+    } catch {
+      this.handleAudioFailure();
+    }
   }
 
   public configure(next: PlayerSettings): void;
@@ -98,7 +156,7 @@ class SoundManager {
     this.audioUnlocked = true;
     const ctx = this.getOrCreateContext(true);
     if (ctx && ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+      this.resumeContextSafely(ctx);
     }
     this.applyGains();
     this.syncMusicLoopState();
@@ -140,41 +198,46 @@ class SoundManager {
     const barIdx = Math.floor(this.musicStep / 4) % chords.length;
     const beatInBar = this.musicStep % 4;
     const chord = chords[barIdx];
-    const now = ctx.currentTime;
 
-    // Beat 0: soft warm Rhodes-like pad chord + gentle bass
-    if (beatInBar === 0) {
-      chord.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = idx === 0 ? 'triangle' : 'sine';
-        osc.frequency.setValueAtTime(idx === 0 ? freq * 0.5 : freq, now);
-        const targetAmp = idx === 0 ? 0.16 : 0.08;
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.exponentialRampToValueAtTime(targetAmp, now + 0.12);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.2);
-        osc.connect(gain);
-        gain.connect(this.musicGain!);
-        osc.start(now);
-        osc.stop(now + 3.25);
-      });
+    try {
+      const now = ctx.currentTime;
+
+      // Beat 0: soft warm Rhodes-like pad chord + gentle bass
+      if (beatInBar === 0) {
+        chord.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = idx === 0 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(idx === 0 ? freq * 0.5 : freq, now);
+          const targetAmp = idx === 0 ? 0.16 : 0.08;
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.exponentialRampToValueAtTime(targetAmp, now + 0.12);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.2);
+          osc.connect(gain);
+          gain.connect(this.musicGain!);
+          osc.start(now);
+          osc.stop(now + 3.25);
+        });
+      }
+
+      // Gentle bell / kalimba arpeggio note on each beat
+      const arpNote = chord[(beatInBar + barIdx) % chord.length] * (beatInBar === 2 ? 2 : 1);
+      const chimeOsc = ctx.createOscillator();
+      const chimeGain = ctx.createGain();
+      chimeOsc.type = 'sine';
+      chimeOsc.frequency.setValueAtTime(arpNote, now + 0.02);
+      chimeGain.gain.setValueAtTime(0.0001, now + 0.02);
+      chimeGain.gain.exponentialRampToValueAtTime(0.09, now + 0.06);
+      chimeGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+      chimeOsc.connect(chimeGain);
+      chimeGain.connect(this.musicGain);
+      chimeOsc.start(now + 0.02);
+      chimeOsc.stop(now + 0.76);
+
+      this.musicStep = (this.musicStep + 1) % (chords.length * 4);
+    } catch {
+      this.handleAudioFailure();
     }
-
-    // Gentle bell / kalimba arpeggio note on each beat
-    const arpNote = chord[(beatInBar + barIdx) % chord.length] * (beatInBar === 2 ? 2 : 1);
-    const chimeOsc = ctx.createOscillator();
-    const chimeGain = ctx.createGain();
-    chimeOsc.type = 'sine';
-    chimeOsc.frequency.setValueAtTime(arpNote, now + 0.02);
-    chimeGain.gain.setValueAtTime(0.0001, now + 0.02);
-    chimeGain.gain.exponentialRampToValueAtTime(0.09, now + 0.06);
-    chimeGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
-    chimeOsc.connect(chimeGain);
-    chimeGain.connect(this.musicGain);
-    chimeOsc.start(now + 0.02);
-    chimeOsc.stop(now + 0.76);
-
-    this.musicStep = (this.musicStep + 1) % (chords.length * 4);
   }
 
   private getCategoryScale(category: AudioCategoryKey): number {
@@ -200,29 +263,33 @@ class SoundManager {
 
     this.audioUnlocked = true;
     const ctx = this.getOrCreateContext(true);
-    if (!ctx || !this.sfxGain) return;
+    if (!ctx || !this.sfxGain || ctx.state === 'closed') return;
     if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+      this.resumeContextSafely(ctx);
     }
 
-    const start = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, start);
-    if (endFreq !== undefined) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(35, endFreq), start + duration);
+    try {
+      const start = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      if (endFreq !== undefined) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(35, endFreq), start + duration);
+      }
+
+      const peak = Math.max(0.0005, gainScale * catScale);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(peak, start + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(start);
+      osc.stop(start + duration + 0.02);
+    } catch {
+      this.handleAudioFailure();
     }
-
-    const peak = Math.max(0.0005, gainScale * catScale);
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(peak, start + 0.014);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-
-    osc.connect(gain);
-    gain.connect(this.sfxGain);
-    osc.start(start);
-    osc.stop(start + duration + 0.02);
   }
 
   private playNoiseBurst(category: AudioCategoryKey, duration: number, centerHz: number, gainScale = 0.12) {
@@ -231,35 +298,39 @@ class SoundManager {
 
     this.audioUnlocked = true;
     const ctx = this.getOrCreateContext(true);
-    if (!ctx || !this.sfxGain) return;
+    if (!ctx || !this.sfxGain || ctx.state === 'closed') return;
     if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+      this.resumeContextSafely(ctx);
     }
 
-    const sampleCount = Math.max(128, Math.floor(ctx.sampleRate * duration));
-    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < sampleCount; i++) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
+    try {
+      const sampleCount = Math.max(128, Math.floor(ctx.sampleRate * duration));
+      const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
+      }
+
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(centerHz, ctx.currentTime);
+      filter.Q.setValueAtTime(1.4, ctx.currentTime);
+
+      const gain = ctx.createGain();
+      const peak = Math.max(0.0005, gainScale * catScale);
+      gain.gain.setValueAtTime(peak, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
+
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxGain);
+      source.start();
+    } catch {
+      this.handleAudioFailure();
     }
-
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(centerHz, ctx.currentTime);
-    filter.Q.setValueAtTime(1.4, ctx.currentTime);
-
-    const gain = ctx.createGain();
-    const peak = Math.max(0.0005, gainScale * catScale);
-    gain.gain.setValueAtTime(peak, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
-
-    source.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.sfxGain);
-    source.start();
   }
 
   // --- Categorized Sound Methods ---
@@ -327,6 +398,28 @@ class SoundManager {
     notes.forEach((n, idx) => {
       this.playTone('environment', n, 0.22, 'triangle', n * 1.02, 0.14, idx * 0.1);
     });
+  }
+
+  public waveCleared() {
+    const notes = [523.25, 659.25, 783.99];
+    notes.forEach((n, idx) => {
+      this.playTone('environment', n, 0.16, 'triangle', n * 1.03, 0.13, idx * 0.075);
+    });
+    this.playTone('collect', 1046.5, 0.22, 'sine', 1174.66, 0.1, 0.22);
+  }
+
+  public countdownTick(isFinalBeat = false) {
+    if (isFinalBeat) {
+      this.playTone('ui', 784, 0.14, 'triangle', 880, 0.15, 0);
+      this.playTone('ui', 1046.5, 0.12, 'sine', 1090, 0.09, 0.04);
+    } else {
+      this.playTone('ui', 520, 0.09, 'triangle', 460, 0.12, 0);
+    }
+  }
+
+  public waveStart() {
+    this.playTone('environment', 392, 0.11, 'triangle', 523.25, 0.13, 0);
+    this.playTone('environment', 587.33, 0.2, 'triangle', 783.99, 0.15, 0.09);
   }
 
   public gameOver() {
