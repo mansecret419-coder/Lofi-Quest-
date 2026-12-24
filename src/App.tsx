@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DAppKitProvider, useDAppKit, useWalletConnection } from '@mysten/dapp-kit-react';
 import { LandscapeViewport } from './components/common/LandscapeViewport';
 import {
@@ -21,7 +21,6 @@ import { LobbyScreen } from './components/screens/LobbyScreen';
 import { LoginScreen } from './components/screens/LoginScreen';
 import { ModeSelectScreen } from './components/screens/ModeSelectScreen';
 import {
-  getLevelById,
   getNextUncompletedStoryLevel,
   isStoryLevelUnlocked,
   RESCUE_PRIMARY_LEVEL,
@@ -67,11 +66,44 @@ function LofiQuestShell() {
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [configStatus, setConfigStatus] = useState<ConfigStatusResponse | null>(null);
   const [liveSuiBalance, setLiveSuiBalance] = useState<string | null>(null);
+  const profileRef = useRef<PlayerProfile>(profile);
+  profileRef.current = profile;
 
-  // Sync audio preferences
+  // Sync audio preferences (SFX + ambient music)
   useEffect(() => {
-    soundFx.configure(profile.settings.soundEnabled, profile.settings.sfxVolume);
-  }, [profile.settings.soundEnabled, profile.settings.sfxVolume]);
+    soundFx.configure(
+      profile.settings.soundEnabled,
+      profile.settings.sfxVolume,
+      profile.settings.musicVolume
+    );
+  }, [profile.settings.soundEnabled, profile.settings.sfxVolume, profile.settings.musicVolume]);
+
+  // Unlock Web Audio & start gentle ambient lo-fi loop on first user gesture
+  useEffect(() => {
+    const onFirstGesture = () => {
+      soundFx.unlock();
+      soundFx.setMusicActive(true);
+    };
+    window.addEventListener('pointerdown', onFirstGesture, { once: true });
+    window.addEventListener('keydown', onFirstGesture, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+      soundFx.setMusicActive(false);
+    };
+  }, []);
+
+  // Close active modal with Escape
+  useEffect(() => {
+    if (!activeModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveModal(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeModal]);
 
   // Fetch server config status & check zkLogin OAuth redirect hash
   useEffect(() => {
@@ -185,23 +217,17 @@ function LofiQuestShell() {
   };
 
   const handleUnlockCosmetic = (skinId: string) => {
-    let outcome = { success: false, message: '' };
-    setProfile((prev) => {
-      const res = unlockLocalCosmetic(prev, skinId);
-      outcome = { success: res.success, message: res.message };
-      return res.profile;
-    });
-    return outcome;
+    const res = unlockLocalCosmetic(profileRef.current, skinId);
+    profileRef.current = res.profile;
+    setProfile(res.profile);
+    return { success: res.success, message: res.message };
   };
 
   const handleClaimDaily = () => {
-    let outcome = { claimed: false, message: '' };
-    setProfile((prev) => {
-      const res = claimDailyReward(prev);
-      outcome = { claimed: res.claimed, message: res.message };
-      return res.profile;
-    });
-    return outcome;
+    const res = claimDailyReward(profileRef.current);
+    profileRef.current = res.profile;
+    setProfile(res.profile);
+    return { claimed: res.claimed, message: res.message };
   };
 
   return (
@@ -259,6 +285,8 @@ function LofiQuestShell() {
           level={activeLevel}
           liveSuiBalance={liveSuiBalance}
           runAttemptKey={runAttemptKey}
+          hasResult={Boolean(lastResult)}
+          settingsOpen={activeModal === 'settings'}
           onRunComplete={handleRunComplete}
           onRestart={() => {
             setLastResult(null);
@@ -284,7 +312,9 @@ function LofiQuestShell() {
           onNextLevel={(nextLevel) => handlePlayLevel(nextLevel)}
           onSwitchMode={() => {
             const nextLevel =
-              lastResult.mode === 'story' ? RESCUE_PRIMARY_LEVEL : getLevelById('frostpeak-1');
+              lastResult.mode === 'story'
+                ? RESCUE_PRIMARY_LEVEL
+                : getNextUncompletedStoryLevel(profile.completedLevelIds);
             handlePlayLevel(nextLevel);
           }}
           onReturnLobby={() => {

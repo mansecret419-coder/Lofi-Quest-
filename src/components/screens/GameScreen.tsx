@@ -26,6 +26,8 @@ interface GameScreenProps {
   level: LevelConfig;
   liveSuiBalance: string | null;
   runAttemptKey: number;
+  hasResult: boolean;
+  settingsOpen: boolean;
   onRunComplete: (result: RunResult) => void;
   onRestart: () => void;
   onExitToModes: () => void;
@@ -37,6 +39,8 @@ export function GameScreen({
   level,
   liveSuiBalance,
   runAttemptKey,
+  hasResult,
+  settingsOpen,
   onRunComplete,
   onRestart,
   onExitToModes,
@@ -63,6 +67,7 @@ export function GameScreen({
     speechBubble: null,
     elapsedSec: 0,
     paused: false,
+    runEnded: false,
   });
   const [paused, setPaused] = useState(false);
   const [introOpen, setIntroOpen] = useState(level.mode === 'story');
@@ -70,8 +75,17 @@ export function GameScreen({
   const skin =
     COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
 
+  const introOpenRef = useRef(introOpen);
+  const hasResultRef = useRef(hasResult);
+  const settingsOpenRef = useRef(settingsOpen);
+  const initialSkinRef = useRef(skin);
+  introOpenRef.current = introOpen;
+  hasResultRef.current = hasResult;
+  settingsOpenRef.current = settingsOpen;
+  initialSkinRef.current = skin;
+
   const togglePause = () => {
-    if (introOpen) return;
+    if (introOpenRef.current || hasResultRef.current || settingsOpenRef.current) return;
     setPaused((prev) => {
       const next = !prev;
       sceneRef.current?.setPaused(next);
@@ -85,7 +99,9 @@ export function GameScreen({
 
     touchInputRef.current = { left: false, right: false, jump: false, interact: false };
     setPaused(false);
-    setIntroOpen(level.mode === 'story');
+    const shouldShowIntro = level.mode === 'story';
+    introOpenRef.current = shouldShowIntro;
+    setIntroOpen(shouldShowIntro);
 
     const SceneClass = level.mode === 'story' ? StoryScene : RescueScene;
 
@@ -113,12 +129,13 @@ export function GameScreen({
       levelId: level.id,
       levelName: level.title,
       mode: level.mode,
-      cosmetic: skin,
+      cosmetic: initialSkinRef.current,
       touchInput: touchInputRef.current,
       callbacks: {
         onHudUpdate: (snapshot) => setHud(snapshot),
         onRunComplete: (result) => onRunComplete(result),
         onTogglePauseRequest: () => {
+          if (introOpenRef.current || hasResultRef.current || settingsOpenRef.current) return;
           setPaused((prev) => {
             const next = !prev;
             sceneRef.current?.setPaused(next);
@@ -133,7 +150,7 @@ export function GameScreen({
       const activeScene = game.scene.add(sceneKey, SceneClass, true, launchData);
       const resolved = (activeScene || game.scene.getScene(sceneKey)) as BasePlatformScene;
       sceneRef.current = resolved;
-      if (level.mode === 'story') {
+      if (level.mode === 'story' && introOpenRef.current) {
         resolved?.setPaused(true);
       }
     });
@@ -142,7 +159,7 @@ export function GameScreen({
       sceneRef.current = null;
       game.destroy(true);
     };
-  }, [level.id, level.mode, level.title, runAttemptKey, skin.id]);
+  }, [level.id, level.mode, level.title, runAttemptKey, onRunComplete]);
 
   const setTouch = (key: keyof TouchInputState, active: boolean) => {
     touchInputRef.current[key] = active;
@@ -242,7 +259,7 @@ export function GameScreen({
           <div className="flex items-center gap-1.5 bg-[#0a1c38]/88 border-2 border-amber-400/60 rounded-xl px-2.5 py-1 shadow">
             <GoldCoinIcon className="w-5 h-5" />
             <span className="font-mono-num font-bold text-xs md:text-sm text-white">
-              {profile.coins + hud.coins}
+              {hasResult || hud.runEnded ? profile.coins : profile.coins + hud.coins}
             </span>
           </div>
 
@@ -262,7 +279,7 @@ export function GameScreen({
       </div>
 
       {/* Rescue Mode Speech Bubble / Gameplay Hint */}
-      <div className="absolute inset-x-0 bottom-20 z-20 flex flex-col items-center gap-2 px-4 pointer-events-none">
+      <div className="absolute inset-x-0 bottom-20 sm:bottom-24 z-20 flex flex-col items-center gap-2 px-4 pointer-events-none">
         {hud.speechBubble && (
           <div className="max-w-sm rounded-2xl bg-white text-slate-950 border-[3px] border-[#0b1c36] px-4 py-2 shadow-xl">
             <div className="text-[10px] font-black uppercase tracking-wider text-sky-700">
@@ -291,12 +308,19 @@ export function GameScreen({
               aria-label="Move Left"
               onPointerDown={(e) => {
                 e.currentTarget.blur();
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {}
                 setTouch('left', true);
               }}
-              onPointerUp={() => setTouch('left', false)}
-              onPointerLeave={() => setTouch('left', false)}
+              onPointerUp={(e) => {
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {}
+                setTouch('left', false);
+              }}
               onPointerCancel={() => setTouch('left', false)}
-              className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-[#0b1f3f]/80 active:bg-cyan-500/70 border-2 border-sky-300/70 text-white flex items-center justify-center shadow-lg backdrop-blur-sm"
+              className="touch-none select-none w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-[#0b1f3f]/80 active:bg-cyan-500/70 border-2 border-sky-300/70 text-white flex items-center justify-center shadow-lg backdrop-blur-sm"
             >
               <ArrowLeft className="w-6 h-6 stroke-[2.75]" />
             </button>
@@ -305,19 +329,26 @@ export function GameScreen({
               aria-label="Move Right"
               onPointerDown={(e) => {
                 e.currentTarget.blur();
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {}
                 setTouch('right', true);
               }}
-              onPointerUp={() => setTouch('right', false)}
-              onPointerLeave={() => setTouch('right', false)}
+              onPointerUp={(e) => {
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {}
+                setTouch('right', false);
+              }}
               onPointerCancel={() => setTouch('right', false)}
-              className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-[#0b1f3f]/80 active:bg-cyan-500/70 border-2 border-sky-300/70 text-white flex items-center justify-center shadow-lg backdrop-blur-sm"
+              className="touch-none select-none w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-[#0b1f3f]/80 active:bg-cyan-500/70 border-2 border-sky-300/70 text-white flex items-center justify-center shadow-lg backdrop-blur-sm"
             >
               <ArrowRight className="w-6 h-6 stroke-[2.75]" />
             </button>
           </div>
 
           <div className="hidden md:block px-3 py-1 rounded-full bg-[#091830]/75 border border-sky-400/30 text-[11px] font-bold text-sky-200/85">
-            Move: A / D or Arrows &bull; Jump: Space / W &bull; Action: E / USE &bull; Pause: P
+            Move: A / D or &larr; / &rarr; &bull; Jump: Space / W / &uarr; &bull; Action: E / F &bull; Pause: P / Esc
           </div>
 
           {/* Bottom-Right Action (USE) + Jump Buttons */}
@@ -327,12 +358,19 @@ export function GameScreen({
               aria-label="Interact or Action"
               onPointerDown={(e) => {
                 e.currentTarget.blur();
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {}
                 setTouch('interact', true);
               }}
-              onPointerUp={() => setTouch('interact', false)}
-              onPointerLeave={() => setTouch('interact', false)}
+              onPointerUp={(e) => {
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {}
+                setTouch('interact', false);
+              }}
               onPointerCancel={() => setTouch('interact', false)}
-              className="w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-amber-500/90 active:bg-amber-400 border-2 border-[#0b1c36] text-slate-950 flex flex-col items-center justify-center shadow-lg"
+              className="touch-none select-none w-13 h-13 md:w-14 md:h-14 rounded-2xl bg-amber-500/90 active:bg-amber-400 border-2 border-[#0b1c36] text-slate-950 flex flex-col items-center justify-center shadow-lg"
             >
               <Hand className="w-5 h-5 stroke-[2.5]" />
               <span className="text-[9px] font-black leading-none mt-0.5">USE</span>
@@ -342,12 +380,19 @@ export function GameScreen({
               aria-label="Jump"
               onPointerDown={(e) => {
                 e.currentTarget.blur();
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {}
                 setTouch('jump', true);
               }}
-              onPointerUp={() => setTouch('jump', false)}
-              onPointerLeave={() => setTouch('jump', false)}
+              onPointerUp={(e) => {
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {}
+                setTouch('jump', false);
+              }}
               onPointerCancel={() => setTouch('jump', false)}
-              className="w-14 h-14 md:w-15 md:h-15 rounded-2xl bg-cyan-400/90 active:bg-cyan-300 border-2 border-[#0b1c36] text-slate-950 flex flex-col items-center justify-center shadow-lg"
+              className="touch-none select-none w-14 h-14 md:w-15 md:h-15 rounded-2xl bg-cyan-400/90 active:bg-cyan-300 border-2 border-[#0b1c36] text-slate-950 flex flex-col items-center justify-center shadow-lg"
             >
               <ArrowUp className="w-6 h-6 stroke-[2.75]" />
               <span className="text-[9px] font-black leading-none">JUMP</span>
@@ -359,7 +404,7 @@ export function GameScreen({
       {/* Story Level Introduction Briefing */}
       {introOpen && level.mode === 'story' && (
         <div className="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="navy-panel rounded-2xl max-w-lg w-full p-5 sm:p-6 flex flex-col gap-3.5">
+          <div className="navy-panel rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 flex flex-col gap-3.5">
             <div>
               <div className="text-[11px] font-black uppercase tracking-wider text-cyan-300">
                 {level.islandName} &bull; Level {level.code}
@@ -398,6 +443,7 @@ export function GameScreen({
               type="button"
               onClick={() => {
                 soundFx.click();
+                introOpenRef.current = false;
                 setIntroOpen(false);
                 sceneRef.current?.setPaused(false);
               }}
@@ -413,7 +459,7 @@ export function GameScreen({
       {/* Pause Modal Overlay */}
       {paused && !introOpen && (
         <div className="fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="navy-panel rounded-2xl max-w-sm w-full p-6 flex flex-col gap-3 text-center">
+          <div className="navy-panel rounded-2xl max-w-sm w-full max-h-[90vh] overflow-y-auto p-6 flex flex-col gap-3 text-center">
             <h2 className="font-display font-bold text-3xl text-white text-stroke-dark">
               PAUSED
             </h2>

@@ -73,7 +73,7 @@ export function ResultsModal({
       });
       const json = (await res.json()) as { entry?: { score: number }; error?: string };
       if (res.ok && json.entry) {
-        setSubmittedMsg(`Submitted! Offchain Verified Score: ${json.entry.score}`);
+        setSubmittedMsg(`Submitted! Offchain Score: ${json.entry.score}`);
       } else {
         setSubmittedMsg(json.error || 'Could not submit score.');
       }
@@ -504,7 +504,7 @@ export function InventoryModal({ profile, onClose }: { profile: PlayerProfile; o
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-lg w-full p-5 flex flex-col gap-4">
+      <div className="navy-panel rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Backpack className="w-5 h-5 text-amber-300" />
@@ -618,7 +618,7 @@ export function RewardsEventsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-lg w-full p-5 flex flex-col gap-4">
+      <div className="navy-panel rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <button
@@ -750,7 +750,7 @@ export function CustomizeModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-xl w-full p-5 flex flex-col gap-4">
+      <div className="navy-panel rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Palette className="w-5 h-5 text-cyan-300" />

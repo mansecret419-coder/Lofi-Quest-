@@ -21,11 +21,30 @@ interface StoredLeaderboardEntry {
   durationSec: number;
   coins: number;
   authType: 'guest' | 'google' | 'apple' | 'wallet';
-  verification: 'Offchain Verified';
+  verification: 'Offchain Submitted' | 'Offchain Verified';
   createdAt: string;
 }
 
-const LEADERBOARD_FILE = '/tmp/lofi-quest-leaderboard.json';
+const VALID_LEVEL_IDS = new Set([
+  'frostpeak-1',
+  'frostpeak-2',
+  'frostpeak-3',
+  'frostpeak-4',
+  'frostpeak-5',
+  'tundra-1',
+  'tundra-2',
+  'tundra-3',
+  'tundra-4',
+  'tundra-5',
+  'frostfall-1',
+  'frostfall-2',
+  'frostfall-3',
+  'frostfall-4',
+  'frostfall-5',
+  'moonruins-1',
+]);
+
+const LEADERBOARD_FILE = process.env.LEADERBOARD_FILE?.trim() || '/tmp/lofi-quest-leaderboard.json';
 let leaderboardEntries: StoredLeaderboardEntry[] = [];
 
 try {
@@ -41,17 +60,34 @@ try {
 }
 
 function saveLeaderboard() {
+  const tmpFile = `${LEADERBOARD_FILE}.${process.pid}.${Date.now()}.tmp`;
   try {
-    fs.writeFileSync(LEADERBOARD_FILE, JSON.stringify(leaderboardEntries, null, 2), 'utf8');
+    fs.mkdirSync(path.dirname(LEADERBOARD_FILE), { recursive: true });
+    fs.writeFileSync(tmpFile, JSON.stringify(leaderboardEntries, null, 2), 'utf8');
+    fs.renameSync(tmpFile, LEADERBOARD_FILE);
   } catch {
-    // Non-fatal in ephemeral containers
+    try {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    } catch {
+      // ignore cleanup error
+    }
   }
 }
 
-// Simple per-IP sliding-window rate limiter
+// Simple per-IP sliding-window rate limiter with stale bucket pruning
 const rateBuckets = new Map<string, number[]>();
 function isRateLimited(key: string, maxRequests: number, windowMs: number): boolean {
   const now = Date.now();
+  if (rateBuckets.size > 500) {
+    for (const [k, list] of rateBuckets) {
+      const fresh = list.filter((t) => now - t < windowMs);
+      if (fresh.length === 0) {
+        rateBuckets.delete(k);
+      } else {
+        rateBuckets.set(k, fresh);
+      }
+    }
+  }
   const timestamps = (rateBuckets.get(key) || []).filter((t) => now - t < windowMs);
   if (timestamps.length >= maxRequests) {
     rateBuckets.set(key, timestamps);
@@ -79,8 +115,8 @@ function getConfigStatus() {
   if (!enokiConfigured && !proverConfigured) {
     zkMissing.push('VITE_ZKLOGIN_PROVER_URL (or VITE_ENOKI_API_KEY)');
   }
-  if (!enokiConfigured && !saltConfigured) {
-    zkMissing.push('VITE_ZKLOGIN_SALT_URL (or VITE_ENOKI_API_KEY)');
+  if (!saltConfigured) {
+    zkMissing.push('VITE_ZKLOGIN_SALT_URL');
   }
 
   const packageConfigured = Boolean(process.env.VITE_LOFI_PACKAGE_ID?.trim());
@@ -112,7 +148,7 @@ function getConfigStatus() {
       proverConfigured,
       saltConfigured,
       enokiConfigured,
-      ready: (googleConfigured || appleConfigured) && (enokiConfigured || (proverConfigured && saltConfigured)),
+      ready: (googleConfigured || appleConfigured) && saltConfigured && (enokiConfigured || proverConfigured),
       missing: zkMissing,
     },
     kiosk: {
@@ -172,7 +208,7 @@ async function startServer() {
         ? leaderboardEntries.filter((entry) => entry.mode === modeFilter)
         : leaderboardEntries;
     res.json({
-      verification: 'Offchain Verified',
+      verification: 'Offchain Submitted',
       entries: filtered.slice(0, 25),
     });
   });
@@ -196,7 +232,7 @@ async function startServer() {
       res.status(400).json({ error: 'Invalid mode.' });
       return;
     }
-    if (!levelId || !/^[a-z0-9_-]+$/i.test(levelId)) {
+    if (!levelId || !VALID_LEVEL_IDS.has(levelId)) {
       res.status(400).json({ error: 'Invalid levelId.' });
       return;
     }
@@ -227,7 +263,7 @@ async function startServer() {
       durationSec: Math.round(durationSec),
       coins: Math.round(coins),
       authType: safeAuth,
-      verification: 'Offchain Verified',
+      verification: 'Offchain Submitted',
       createdAt: new Date().toISOString(),
     };
 

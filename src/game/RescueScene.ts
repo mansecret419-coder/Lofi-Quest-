@@ -73,7 +73,7 @@ export class RescueScene extends BasePlatformScene {
 
     // 4. Central Ruined Watchtower + Villager #2 (115px rise, cleanly reachable without slime bounce)
     this.addGroundRun(tileKey, 1390, 570, 9); // 1390..1966
-    this.addGroundRun(tileKey, 1520, 455, 5); // elevated tower platform
+    this.addOneWayGroundRun(tileKey, 1520, 455, 5); // elevated jump-through tower platform
     this.spawnSpikes(1430, 570, 1);
     this.spawnSlime(1740, 530, 1540, 1910, 96);
     this.shardsGroup.create(1570, 405, 'sui-shard');
@@ -149,7 +149,6 @@ export class RescueScene extends BasePlatformScene {
         c.alertTag.setColor('#6ee7b7');
         this.objectiveCount += 1;
         this.coinsCollected += 35;
-        this.lastCheckpoint = { x: c.x - 40, y: c.y - 75 };
         this.triggerActionCelebration(420);
         soundFx.rescue();
 

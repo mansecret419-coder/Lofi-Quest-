@@ -12,6 +12,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
   protected launchData!: SceneLaunchData;
   protected player!: Phaser.Physics.Arcade.Sprite;
   protected groundGroup!: Phaser.Physics.Arcade.StaticGroup;
+  protected oneWayPlatformsGroup!: Phaser.Physics.Arcade.StaticGroup;
   protected coinsGroup!: Phaser.Physics.Arcade.Group;
   protected shardsGroup!: Phaser.Physics.Arcade.Group;
   protected slimesGroup!: Phaser.Physics.Arcade.Group;
@@ -31,6 +32,9 @@ export abstract class BasePlatformScene extends Phaser.Scene {
   protected lastCheckpoint = { x: 110, y: 450 };
   protected invulnUntil = 0;
   protected isPaused = false;
+  protected pendingPaused: boolean | null = null;
+  protected worldReady = false;
+  protected endingLocked = false;
   protected runEnded = false;
   protected startTimeMs = 0;
   protected pausedAccumMs = 0;
@@ -88,6 +92,9 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     this.shardsCollected = 0;
     this.objectiveCount = 0;
     this.isPaused = false;
+    this.pendingPaused = null;
+    this.worldReady = false;
+    this.endingLocked = false;
     this.runEnded = false;
     this.invulnUntil = 0;
     this.startTimeMs = 0;
@@ -141,6 +148,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     }).setScrollFactor(0).setDepth(5);
 
     this.groundGroup = this.physics.add.staticGroup();
+    this.oneWayPlatformsGroup = this.physics.add.staticGroup();
     this.coinsGroup = this.physics.add.group({ allowGravity: false });
     this.shardsGroup = this.physics.add.group({ allowGravity: false });
     this.slimesGroup = this.physics.add.group();
@@ -173,6 +181,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
 
     // Colliders & Overlaps
     this.physics.add.collider(this.player, this.groundGroup);
+    this.physics.add.collider(this.player, this.oneWayPlatformsGroup);
     this.physics.add.collider(this.player, leftWall);
     this.physics.add.collider(this.player, rightWall);
     this.physics.add.collider(this.slimesGroup, this.groundGroup);
@@ -202,7 +211,15 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
     this.setupKeyboard();
     this.startTimeMs = this.time.now;
-    this.pushHud(true);
+    this.worldReady = true;
+
+    if (this.pendingPaused !== null) {
+      const applyPause = this.pendingPaused;
+      this.pendingPaused = null;
+      this.setPaused(applyPause);
+    } else {
+      this.pushHud(true);
+    }
   }
 
   protected getHorizontalInputDir(): -1 | 0 | 1 {
@@ -218,6 +235,45 @@ export abstract class BasePlatformScene extends Phaser.Scene {
       const tile = this.groundGroup.create(startX + i * 64 + 32, y + 32, tileKey) as Phaser.Physics.Arcade.Sprite;
       tile.refreshBody();
     }
+  }
+
+  /**
+   * Adds an elevated jump-through platform (one-way top collision only) so tall Lofi
+   * can freely walk underneath and leap up from below without getting blocked or trapped.
+   */
+  protected addOneWayGroundRun(tileKey: string, startX: number, y: number, count: number) {
+    for (let i = 0; i < count; i++) {
+      this.addOneWayPlatform(startX + i * 64 + 32, y + 32, tileKey);
+    }
+  }
+
+  protected addOneWayPlatform(centerX: number, centerY: number, tileKey: string) {
+    const tile = this.oneWayPlatformsGroup.create(centerX, centerY, tileKey) as Phaser.Physics.Arcade.Sprite;
+    tile.setDepth(4);
+    tile.refreshBody();
+    const body = tile.body as Phaser.Physics.Arcade.StaticBody;
+    body.checkCollision.down = false;
+    body.checkCollision.left = false;
+    body.checkCollision.right = false;
+    body.checkCollision.up = true;
+    return tile;
+  }
+
+  protected isSpotSafeForCheckpoint(_px: number, _footY: number): boolean {
+    return true;
+  }
+
+  protected lockForEnding() {
+    if (this.endingLocked || this.runEnded) return;
+    this.endingLocked = true;
+    this.invulnUntil = Number.POSITIVE_INFINITY;
+    if (this.player) {
+      this.player.setAlpha(1);
+      this.player.setVelocity(0, 0);
+      this.player.setTexture('lofi-celebrate');
+    }
+    this.physics?.world?.pause();
+    this.pushHud(true);
   }
 
   protected spawnCoinArc(startX: number, y: number, count: number, spacing = 46) {
@@ -301,7 +357,13 @@ export abstract class BasePlatformScene extends Phaser.Scene {
   }
 
   public setPaused(paused: boolean) {
-    if (this.runEnded || this.isPaused === paused) return;
+    if (this.runEnded || this.endingLocked) return;
+    if (!this.worldReady || !this.physics?.world || !this.time) {
+      this.pendingPaused = paused;
+      this.isPaused = paused;
+      return;
+    }
+    if (this.isPaused === paused) return;
     this.isPaused = paused;
     if (paused) {
       this.pauseStartedMs = this.time.now;
@@ -325,7 +387,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
   }
 
   private handleSlimeCollision(slime: Phaser.Physics.Arcade.Sprite) {
-    if (!slime.active || slime.getData('defeated') || this.runEnded) return;
+    if (!slime.active || slime.getData('defeated') || this.runEnded || this.endingLocked) return;
     const pBody = this.player.body as Phaser.Physics.Arcade.Body;
     const slimeBody = slime.body as Phaser.Physics.Arcade.Body;
     const ctrl = slime.getData('charController') as CharacterAnimationController | undefined;
@@ -377,7 +439,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
   }
 
   protected damagePlayer(amount: number, reason: string, respawnAtCheckpoint = false) {
-    if (this.runEnded || this.time.now < this.invulnUntil) return;
+    if (this.runEnded || this.endingLocked || this.time.now < this.invulnUntil) return;
     this.hearts = Math.max(0, this.hearts - amount);
     this.invulnUntil = this.time.now + (respawnAtCheckpoint ? 1600 : 1250);
     this.hurtAnimUntil = this.time.now + 460;
@@ -446,6 +508,8 @@ export abstract class BasePlatformScene extends Phaser.Scene {
       if (Math.abs(en.x - px) < 95 && Math.abs(en.y - footY) < 85) return;
     }
 
+    if (!this.isSpotSafeForCheckpoint(px, footY)) return;
+
     this.lastCheckpoint = { x: px, y: Math.max(80, footY - 110) };
   }
 
@@ -491,14 +555,14 @@ export abstract class BasePlatformScene extends Phaser.Scene {
   }
 
   public update(time: number, delta: number) {
-    if (this.input.keyboard) {
+    if (this.input.keyboard && !this.runEnded && !this.endingLocked) {
       if (Phaser.Input.Keyboard.JustDown(this.keyP) || Phaser.Input.Keyboard.JustDown(this.keyEsc)) {
         this.launchData.callbacks.onTogglePauseRequest();
         return;
       }
     }
 
-    if (this.isPaused || this.runEnded) return;
+    if (this.isPaused || this.runEnded || this.endingLocked) return;
 
     const touch: TouchInputState = this.launchData.touchInput;
     const leftDown = Boolean(this.cursors?.left?.isDown || this.keyA?.isDown || touch.left);
@@ -525,6 +589,9 @@ export abstract class BasePlatformScene extends Phaser.Scene {
 
     if (!this.wasGrounded && onGround && this.prevVelocityY > 180) {
       this.landUntil = time + 145;
+      if (this.prevVelocityY > 240) {
+        soundFx.land();
+      }
     }
     if (onGround) {
       this.coyoteUntil = time + 115;
@@ -691,6 +758,7 @@ export abstract class BasePlatformScene extends Phaser.Scene {
       bossHud: this.bossHud,
       elapsedSec,
       paused: this.isPaused,
+      runEnded: this.runEnded,
     });
   }
 }

@@ -12,8 +12,9 @@ export function getCharacterAnimKey(id: CharacterAssetId, state: CharacterAnimSt
 }
 
 /**
- * Registers single-keyframe Phaser animations from the character's texture atlas.
- * Preserves each asset's true single-pose nature rather than inventing fake loops.
+ * Registers Phaser 4 texture-atlas animations for a character.
+ * States with `frames` (> 1 frame) play as true looping multi-frame animations;
+ * single-pose special states remain static keyframes.
  */
 export function registerCharacterAnimations(
   scene: Phaser.Scene,
@@ -26,11 +27,16 @@ export function registerCharacterAnimations(
     if (!mapping) continue;
     const animKey = getCharacterAnimKey(id, state as CharacterAnimState);
     if (scene.anims.exists(animKey)) continue;
+
+    const frameList =
+      mapping.frames && mapping.frames.length > 0 ? mapping.frames : [mapping.frame];
+    const isMulti = frameList.length > 1;
+
     scene.anims.create({
       key: animKey,
-      frames: [{ key: spec.atlasKey, frame: mapping.frame }],
-      frameRate: 1,
-      repeat: 0,
+      frames: frameList.map((frame) => ({ key: spec.atlasKey, frame })),
+      frameRate: mapping.frameRate ?? (isMulti ? 7 : 1),
+      repeat: mapping.repeat ?? (isMulti ? -1 : 0),
     });
   }
 }
@@ -45,7 +51,8 @@ export interface CharacterControllerOptions {
 
 /**
  * Reusable Phaser 4 pose & ground-anchor controller for atlas-backed NPCs, companions,
- * enemies, and bosses. Keeps Lofi's dedicated animation system completely separate.
+ * enemies, and bosses. Plays multi-frame loops cleanly and locks torso/feet anchors per
+ * frame so pose changes never cause jitter. Keeps Lofi's dedicated animation system separate.
  */
 export class CharacterAnimationController {
   public readonly characterId: CharacterAssetId;
@@ -75,8 +82,27 @@ export class CharacterAnimationController {
     this.physicsBodySize = options?.physicsBody ?? spec.physicsBody;
     this.sprite.setScale(this.baseScale);
 
+    // Keep anchor & hitbox locked as multi-frame loops advance frames
+    this.sprite.on(Phaser.Animations.Events.ANIMATION_UPDATE, this.handleAnimFrameUpdate, this);
+    this.sprite.once(Phaser.GameObjects.Events.DESTROY, () => {
+      this.sprite.off(Phaser.Animations.Events.ANIMATION_UPDATE, this.handleAnimFrameUpdate, this);
+    });
+
     const startState = options?.initialState ?? 'idle';
     this.setState(startState, { force: true });
+  }
+
+  private handleAnimFrameUpdate(
+    _anim: Phaser.Animations.Animation,
+    frame: Phaser.Animations.AnimationFrame
+  ): void {
+    const spec = CHARACTER_ASSET_REGISTRY[this.characterId];
+    const meta = spec.poses[String(frame.textureFrame)];
+    if (!meta) return;
+    this.currentFrameMeta = meta;
+    this.sprite.setOrigin(meta.anchorX, meta.anchorY);
+    this.syncBodyBounds();
+    this.applyFlipForCurrentPose();
   }
 
   public getBaseScale(): number {
@@ -111,21 +137,31 @@ export class CharacterAnimationController {
       return false;
     }
 
-    const frameMeta = resolveCharacterFrame(this.characterId, state);
-    if (!frameMeta) return false;
-
     const spec = CHARACTER_ASSET_REGISTRY[this.characterId];
+    const mapping = spec.states[state] ?? spec.states.idle;
+    const frameMeta = resolveCharacterFrame(this.characterId, state);
+    if (!mapping || !frameMeta) return false;
+
+    const isMulti = Boolean(mapping.frames && mapping.frames.length > 1);
+    const animKey = getCharacterAnimKey(this.characterId, state);
     const changed = this.currentState !== state || this.currentFrameMeta?.frame !== frameMeta.frame;
     this.currentState = state;
-    this.currentFrameMeta = frameMeta;
 
-    if (changed) {
-      if (this.sprite.scene.textures.exists(spec.atlasKey)) {
+    if (this.sprite.scene.textures.exists(spec.atlasKey)) {
+      if (isMulti && this.sprite.scene.anims.exists(animKey)) {
+        if (this.sprite.anims.currentAnim?.key !== animKey || !this.sprite.anims.isPlaying) {
+          this.currentFrameMeta = frameMeta;
+          this.sprite.setOrigin(frameMeta.anchorX, frameMeta.anchorY);
+          this.sprite.play(animKey, true);
+          this.syncBodyBounds();
+        }
+      } else if (changed || this.sprite.anims.isPlaying) {
+        this.sprite.anims.stop();
+        this.currentFrameMeta = frameMeta;
         this.sprite.setTexture(spec.atlasKey, frameMeta.frame);
+        this.sprite.setOrigin(frameMeta.anchorX, frameMeta.anchorY);
+        this.syncBodyBounds();
       }
-      // Lock origin to the pose's torso center & sheet-aligned ground plane
-      this.sprite.setOrigin(frameMeta.anchorX, frameMeta.anchorY);
-      this.syncBodyBounds();
     }
 
     this.applyFlipForCurrentPose();

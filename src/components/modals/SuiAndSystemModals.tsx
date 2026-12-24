@@ -187,7 +187,9 @@ export function MarketplaceModal({
                         disabled={!kioskConfigured}
                         onClick={() => {
                           setNotice(
-                            'Purchase transactions require a connected Sui Wallet signed via dApp Kit and deployed TransferPolicy.'
+                            kioskConfigured
+                              ? 'Live Kiosk purchasing requires wiring Move TransferPolicy transaction building and wallet signing in dApp Kit.'
+                              : 'Purchase transactions require a connected Sui Wallet signed via dApp Kit and deployed TransferPolicy.'
                           );
                         }}
                         className="px-3 py-1 rounded-lg bg-cyan-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-black text-xs"
@@ -240,7 +242,7 @@ export function LeaderboardModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-xl w-full p-5 flex flex-col gap-3.5">
+      <div className="navy-panel rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Trophy className="w-5 h-5 text-amber-300" />
@@ -249,7 +251,7 @@ export function LeaderboardModal({ onClose }: { onClose: () => void }) {
                 EXPLORER LEADERBOARD
               </h2>
               <p className="text-[11px] text-cyan-200/80 font-semibold mt-0.5">
-                Offchain Verified Run Scores (never fabricated)
+                Offchain Leaderboard (client-submitted)
               </p>
             </div>
           </div>
@@ -295,7 +297,7 @@ export function LeaderboardModal({ onClose }: { onClose: () => void }) {
             <div className="text-center py-8 text-xs text-sky-200/80">Loading runs...</div>
           ) : entries.length === 0 ? (
             <div className="rounded-xl bg-[#071326] border border-sky-400/30 p-6 text-center text-xs text-sky-200/80">
-              No verified runs recorded yet. Complete Story Mode or Rescue Mode and submit your run score to claim Rank #1!
+              No runs recorded yet. Complete Story Mode or Rescue Mode and submit your run score to claim Rank #1!
             </div>
           ) : (
             entries.map((entry, idx) => (
@@ -362,7 +364,7 @@ export function SettingsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-md w-full p-5 flex flex-col gap-3.5">
+      <div className="navy-panel rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Settings className="w-5 h-5 text-cyan-300" />
@@ -401,6 +403,18 @@ export function SettingsModal({
               step={0.05}
               value={s.sfxVolume}
               onChange={(e) => onUpdateSettings({ ...s, sfxVolume: Number(e.target.value) })}
+              className="w-36 accent-cyan-400"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-3 text-xs font-bold text-sky-200/80">
+            <span>Music Volume</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={s.musicVolume}
+              onChange={(e) => onUpdateSettings({ ...s, musicVolume: Number(e.target.value) })}
               className="w-36 accent-cyan-400"
             />
           </label>
@@ -522,7 +536,7 @@ export function AccountLinkModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-md w-full p-5 flex flex-col gap-3">
+      <div className="navy-panel rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="font-display font-bold text-2xl text-white">UPGRADE ACCOUNT</h2>
           <button
@@ -656,7 +670,7 @@ export function SuiDiagnosticsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-lg w-full p-5 flex flex-col gap-3.5">
+      <div className="navy-panel rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-cyan-300" />

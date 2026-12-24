@@ -74,6 +74,6 @@ export const LOADING_TIPS: string[] = [
   'Collect resources and solve puzzles to survive!',
   'Push crates onto glowing runes to unlock stone barriers.',
   'Watch slime patrol patterns before crossing snowy bridges.',
-  'Press E or the Fist button near cages to rescue stranded villagers.',
+  'Press E or the USE button near cages to rescue stranded villagers.',
   'Link a Sui wallet or zkLogin account anytime without losing local progress.',
 ];

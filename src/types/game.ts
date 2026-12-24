@@ -79,7 +79,7 @@ export interface LeaderboardEntry {
   durationSec: number;
   coins: number;
   authType: AuthProviderType;
-  verification: 'Offchain Verified';
+  verification: 'Offchain Submitted' | 'Offchain Verified';
   createdAt: string;
 }
 
@@ -101,4 +101,5 @@ export interface HudSnapshot {
   } | null;
   elapsedSec: number;
   paused: boolean;
+  runEnded?: boolean;
 }

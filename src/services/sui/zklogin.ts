@@ -24,13 +24,13 @@ export function getZkLoginConfigCheck(): ZkLoginConfigCheck {
   if (!googleClientId) missing.push('VITE_GOOGLE_CLIENT_ID (for Google zkLogin)');
   if (!appleClientId) missing.push('VITE_APPLE_CLIENT_ID (for Apple zkLogin)');
   if (!enokiKey && !proverUrl) missing.push('VITE_ZKLOGIN_PROVER_URL or VITE_ENOKI_API_KEY');
-  if (!enokiKey && !saltUrl) missing.push('VITE_ZKLOGIN_SALT_URL or VITE_ENOKI_API_KEY');
+  if (!saltUrl) missing.push('VITE_ZKLOGIN_SALT_URL (required for current callback handler)');
 
   return {
-    googleReady: Boolean(googleClientId && (enokiKey || (proverUrl && saltUrl))),
-    appleReady: Boolean(appleClientId && (enokiKey || (proverUrl && saltUrl))),
+    googleReady: Boolean(googleClientId && saltUrl && (enokiKey || proverUrl)),
+    appleReady: Boolean(appleClientId && saltUrl && (enokiKey || proverUrl)),
     proverReady: Boolean(proverUrl || enokiKey),
-    saltReady: Boolean(saltUrl || enokiKey),
+    saltReady: Boolean(saltUrl),
     enokiReady: Boolean(enokiKey),
     missing,
   };

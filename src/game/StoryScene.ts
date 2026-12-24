@@ -54,6 +54,7 @@ interface BossState {
   nextAttackAt: number;
   defeated: boolean;
   floorY: number;
+  pauseMoveUntil: number;
 }
 
 export class StoryScene extends BasePlatformScene {
@@ -74,6 +75,9 @@ export class StoryScene extends BasePlatformScene {
   private thawFoxActive = false;
   private frostSpirit: Phaser.GameObjects.Sprite | null = null;
   private frostSpiritCtrl: CharacterAnimationController | null = null;
+  private frostSpiritTimers: Phaser.Time.TimerEvent[] = [];
+  private gateCeilingBlocker: Phaser.GameObjects.Rectangle | null = null;
+  private lastCratePushSfxAt = 0;
 
   private boss: BossState | null = null;
   private phase2Platforms: Phaser.Physics.Arcade.Sprite[] = [];
@@ -138,6 +142,9 @@ export class StoryScene extends BasePlatformScene {
     this.thawFoxActive = false;
     this.frostSpirit = null;
     this.frostSpiritCtrl = null;
+    this.frostSpiritTimers = [];
+    this.gateCeilingBlocker = null;
+    this.lastCratePushSfxAt = 0;
     this.boss = null;
     this.phase2Platforms = [];
     this.counts = {};
@@ -282,9 +289,13 @@ export class StoryScene extends BasePlatformScene {
     y: number,
     texture: string,
     label: string,
-    onTrigger: () => boolean
+    onTrigger: () => boolean,
+    options?: { hideSprite?: boolean }
   ) {
     const sprite = this.add.image(x, y, texture).setDepth(7);
+    if (options?.hideSprite) {
+      sprite.setVisible(false);
+    }
     const marker = this.add
       .text(x, y - 48, '!', {
         fontFamily: 'Fredoka, Nunito, sans-serif',
@@ -367,6 +378,10 @@ export class StoryScene extends BasePlatformScene {
       const pushingLeft = inputDir < 0 && this.player.x > this.crate.x;
       if (verticalOverlap && (pushingRight || pushingLeft)) {
         cBody.setVelocityX(inputDir * 145);
+        if (this.time.now - this.lastCratePushSfxAt > 260) {
+          this.lastCratePushSfxAt = this.time.now;
+          soundFx.pushCrate();
+        }
       }
     });
 
@@ -375,9 +390,15 @@ export class StoryScene extends BasePlatformScene {
     this.iceGate.setImmovable(true);
     (this.iceGate.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
     this.iceGate.setDepth(8);
+
+    // Tall invisible blocker above the locked ice gate so Lofi cannot jump over it using the crate
+    this.gateCeilingBlocker = this.add.rectangle(gateX, floorY - 360, 42, 380, 0x000000, 0);
+    this.physics.add.existing(this.gateCeilingBlocker, true);
+
     this.gateColliders.push(
       this.physics.add.collider(this.player, this.iceGate),
-      this.physics.add.collider(this.crate, this.iceGate)
+      this.physics.add.collider(this.crate, this.iceGate),
+      this.physics.add.collider(this.player, this.gateCeilingBlocker)
     );
 
     this.setInteractHandlerForRune(() => {
@@ -390,6 +411,10 @@ export class StoryScene extends BasePlatformScene {
       this.gateColliders = [];
       if (this.iceGate?.body) {
         (this.iceGate.body as Phaser.Physics.Arcade.Body).enable = false;
+      }
+      if (this.gateCeilingBlocker) {
+        this.gateCeilingBlocker.destroy();
+        this.gateCeilingBlocker = null;
       }
       if (this.iceGate) {
         this.tweens.add({
@@ -412,15 +437,26 @@ export class StoryScene extends BasePlatformScene {
     this.runeCallback = cb;
   }
 
-  private addExitPortal(x: number, floorY: number, initiallyUnlocked = false) {
+  private portalCheck: (() => boolean) | null = null;
+
+  private addExitPortal(
+    x: number,
+    floorY: number,
+    initiallyUnlocked = false,
+    canFinish?: () => boolean
+  ) {
     this.finishReady = initiallyUnlocked;
+    this.portalCheck = canFinish || null;
     this.goalPortal = this.physics.add.sprite(x, floorY - 84, 'portal-arch');
     (this.goalPortal.body as Phaser.Physics.Arcade.Body).setAllowGravity(false);
     this.goalPortal.setDepth(5);
     this.goalPortal.setAlpha(initiallyUnlocked ? 1 : 0.35);
 
     this.physics.add.overlap(this.player, this.goalPortal, () => {
-      if (this.finishReady && !this.runEnded) {
+      if (this.finishReady && !this.runEnded && !this.endingLocked) {
+        if (this.portalCheck && !this.portalCheck()) {
+          return;
+        }
         this.finishRun(true);
       }
     });
@@ -439,7 +475,7 @@ export class StoryScene extends BasePlatformScene {
     this.thawFoxBaseY = y;
     if (this.textures.exists(spec.atlasKey)) {
       registerCharacterAnimations(this, 'thaw-fox');
-      this.thawFox = this.add.sprite(x, y, spec.atlasKey, 'sit').setDepth(9);
+      this.thawFox = this.add.sprite(x, y, spec.atlasKey, 'sit-0').setDepth(9);
       this.thawFoxCtrl = new CharacterAnimationController(this.thawFox, 'thaw-fox', {
         initialState: 'sit',
         syncPhysicsBody: false,
@@ -455,7 +491,7 @@ export class StoryScene extends BasePlatformScene {
     const spec = getCharacterSpec('frost-spirit');
     if (this.textures.exists(spec.atlasKey)) {
       registerCharacterAnimations(this, 'frost-spirit');
-      this.frostSpirit = this.add.sprite(x, y, spec.atlasKey, 'idle-float').setDepth(8);
+      this.frostSpirit = this.add.sprite(x, y, spec.atlasKey, 'idle-float-0').setDepth(8);
       this.frostSpiritCtrl = new CharacterAnimationController(this.frostSpirit, 'frost-spirit', {
         initialState: 'float',
         syncPhysicsBody: false,
@@ -481,6 +517,13 @@ export class StoryScene extends BasePlatformScene {
     });
   }
 
+  private clearFrostSpiritTimers() {
+    for (const t of this.frostSpiritTimers) {
+      t.remove(false);
+    }
+    this.frostSpiritTimers = [];
+  }
+
   private moveFrostSpiritWithTeleport(
     x: number,
     y: number,
@@ -488,21 +531,23 @@ export class StoryScene extends BasePlatformScene {
     disappearAfter = false
   ) {
     if (!this.frostSpirit) return;
+    this.clearFrostSpiritTimers();
     this.tweens.killTweensOf(this.frostSpirit);
     this.frostSpirit.setAlpha(1);
     this.frostSpiritCtrl?.setFacingLeft(x < this.frostSpirit.x);
     this.frostSpirit.setPosition(x, y);
+    soundFx.teleport();
 
     if (this.frostSpiritCtrl) {
       this.frostSpiritCtrl.setState('teleport', { force: true, nowMs: this.time.now });
-      this.time.delayedCall(400, () => {
+      const t1 = this.time.delayedCall(400, () => {
         if (!this.frostSpirit?.active || !this.frostSpiritCtrl) return;
         this.frostSpiritCtrl.setFacingLeft(this.player.x < this.frostSpirit.x);
         this.frostSpiritCtrl.setState(afterState, { force: true, nowMs: this.time.now });
         this.startFrostSpiritFloatTween(y);
 
         if (disappearAfter) {
-          this.time.delayedCall(650, () => {
+          const t2 = this.time.delayedCall(650, () => {
             if (!this.frostSpirit?.active || !this.frostSpiritCtrl) return;
             this.frostSpiritCtrl.setState('disappear', { force: true, nowMs: this.time.now });
             this.tweens.add({
@@ -511,8 +556,10 @@ export class StoryScene extends BasePlatformScene {
               duration: 650,
             });
           });
+          this.frostSpiritTimers.push(t2);
         }
       });
+      this.frostSpiritTimers.push(t1);
     } else {
       this.startFrostSpiritFloatTween(y);
     }
@@ -535,7 +582,7 @@ export class StoryScene extends BasePlatformScene {
 
     const sprite =
       useAtlas && spec
-        ? this.physics.add.sprite(x, floorY, spec.atlasKey, 'idle')
+        ? this.physics.add.sprite(x, floorY, spec.atlasKey, 'idle-0')
         : this.physics.add.sprite(x, floorY - 64, texture);
     sprite.setDepth(9);
     sprite.setImmovable(true);
@@ -571,6 +618,7 @@ export class StoryScene extends BasePlatformScene {
       nextAttackAt: this.time.now + 1800,
       defeated: false,
       floorY,
+      pauseMoveUntil: 0,
     };
 
     this.bossHud = {
@@ -640,6 +688,7 @@ export class StoryScene extends BasePlatformScene {
       repeat: 3,
     });
 
+    this.boss.pauseMoveUntil = Math.max(this.boss.pauseMoveUntil, this.time.now + 460);
     if (this.boss.controller && this.boss.hp > 0) {
       this.boss.controller.setFacingLeft(this.player.x < this.boss.sprite.x);
       this.boss.controller.setState('hurt', {
@@ -681,7 +730,7 @@ export class StoryScene extends BasePlatformScene {
 
     // Ridge & snow valley
     this.addGroundRun(tileKey, 720, 560, 10);
-    this.addGroundRun(tileKey, 920, 445, 4);
+    this.addOneWayGroundRun(tileKey, 920, 445, 4);
     this.addCollectible('berry-2', 820, 538, 'berry-bush', 'food');
     this.addCollectible('wood-2', 1020, 428, 'wood-branch', 'wood');
     this.spawnSlime(1080, 520, 860, 1280, 75);
@@ -696,32 +745,37 @@ export class StoryScene extends BasePlatformScene {
     this.addGroundRun(tileKey, 2180, 560, 10);
     this.shardsGroup.create(2280, 510, 'sui-shard');
 
-    // Shelter site at x=2540
+    // Shelter site at x=2540 (reuses single node cleanly for build -> survive night)
     this.addInteractable('shelter', 2540, 522, 'shelter-unbuilt', 'Build Basic Shelter', () => {
-      if ((this.counts.food || 0) < 3 || (this.counts.wood || 0) < 3) {
-        this.flashHint(
-          `Collect 3 berries (${this.counts.food}/3) and 3 branches (${this.counts.wood}/3) first!`
-        );
-        return false;
-      }
       const node = this.interactables.find((i) => i.id === 'shelter')!;
-      node.sprite.setTexture('shelter-built');
-      this.markInteractDone(node, 'SHELTER');
-      this.objectiveCount = 3;
-      this.flashHint('Shelter built! Press E / USE again at the shelter to survive the first night.');
-      // Replace with night survival trigger
-      this.addInteractable('survive-night', 2540, 522, 'shelter-built', 'Survive First Night', () => {
-        const sNode = this.interactables.find((i) => i.id === 'survive-night')!;
-        this.markInteractDone(sNode, 'DAWN');
-        this.objectiveCount = 4;
-        this.bgImage?.setTint(0x93c5fd);
-        this.speechBubble = {
-          speaker: 'Frostpeak Horizon',
-          text: 'Dawn breaks... A strange blue light shines from a distant mountain.',
-        };
-        this.time.delayedCall(1200, () => this.finishRun(true));
-        return true;
-      });
+      if (!this.flags.shelterBuilt) {
+        if ((this.counts.food || 0) < 3 || (this.counts.wood || 0) < 3) {
+          this.flashHint(
+            `Collect 3 berries (${this.counts.food}/3) and 3 branches (${this.counts.wood}/3) first!`
+          );
+          return false;
+        }
+        this.flags.shelterBuilt = true;
+        node.sprite.setTexture('shelter-built');
+        node.marker.setText('!');
+        node.marker.setColor('#fde047');
+        node.label = 'Survive First Night';
+        soundFx.interact();
+        this.triggerActionCelebration(340);
+        this.objectiveCount = 3;
+        this.flashHint('Shelter built! Press E / USE again at the shelter to survive the first night.');
+        return false; // keep node active for surviving the night
+      }
+
+      this.markInteractDone(node, 'DAWN');
+      this.objectiveCount = 4;
+      this.bgImage?.setTint(0x93c5fd);
+      this.speechBubble = {
+        speaker: 'Frostpeak Horizon',
+        text: 'Dawn breaks... A strange blue light shines from a distant mountain.',
+      };
+      this.lockForEnding();
+      this.time.delayedCall(1200, () => this.finishRun(true));
       return true;
     });
   }
@@ -773,6 +827,7 @@ export class StoryScene extends BasePlatformScene {
       }
       this.objectiveCount = 4;
       this.speechBubble = { speaker: 'Stone Carving', text: 'The symbol carved into stone resembles a Yeti.' };
+      this.lockForEnding();
       this.time.delayedCall(1200, () => this.finishRun(true));
       return true;
     });
@@ -810,7 +865,13 @@ export class StoryScene extends BasePlatformScene {
       this.unlockExitPortal('Central building unlocked! Enter the building to read the Yeti journal.');
     });
 
-    this.addExitPortal(2480, 560, false);
+    this.addExitPortal(2480, 560, false, () => {
+      if ((this.counts.page || 0) < 2) {
+        this.flashHint(`Collect both missing journal pages (${this.counts.page || 0}/2) first!`);
+        return false;
+      }
+      return true;
+    });
   }
 
   private buildFrostpeak4(tileKey: string) {
@@ -838,6 +899,7 @@ export class StoryScene extends BasePlatformScene {
         speaker: 'Vision',
         text: 'A huge figure stands beside a frozen structure... The figure turns towards Lofi.',
       };
+      this.lockForEnding();
       this.time.delayedCall(1400, () => this.finishRun(true));
       return true;
     });
@@ -851,8 +913,8 @@ export class StoryScene extends BasePlatformScene {
 
     // Monument Arena
     this.addGroundRun(tileKey, 660, 590, 22); // 660..2068
-    this.addGroundRun(tileKey, 820, 480, 4); // left stomp platform
-    this.addGroundRun(tileKey, 1480, 480, 4); // right stomp platform
+    this.addOneWayGroundRun(tileKey, 820, 480, 4); // left stomp platform
+    this.addOneWayGroundRun(tileKey, 1480, 480, 4); // right stomp platform
     this.spawnCoinArc(860, 430, 3, 44);
     this.spawnCoinArc(1520, 430, 3, 44);
 
@@ -905,6 +967,7 @@ export class StoryScene extends BasePlatformScene {
         speaker: 'Frozen Tundra Shore',
         text: 'Lofi washes ashore and discovers a large shipwreck.',
       };
+      this.lockForEnding();
       this.time.delayedCall(1200, () => this.finishRun(true));
       return true;
     });
@@ -917,7 +980,7 @@ export class StoryScene extends BasePlatformScene {
     this.addCollectible('cap-journal', 460, 575, 'journal-page', 'journal');
 
     this.addGroundRun(tileKey, 720, 560, 10);
-    this.addGroundRun(tileKey, 920, 450, 4);
+    this.addOneWayGroundRun(tileKey, 920, 450, 4);
     this.spawnSlime(980, 520, 760, 1280, 96);
     this.addInteractable('mech-1', 1020, 418, 'ship-wheel', 'Restore Ship Mechanism', () => {
       this.counts.mech = (this.counts.mech || 0) + 1;
@@ -945,6 +1008,7 @@ export class StoryScene extends BasePlatformScene {
         speaker: "Captain's Records",
         text: "The records point towards the Guardian's distant fortress.",
       };
+      this.lockForEnding();
       this.time.delayedCall(1250, () => this.finishRun(true));
       return true;
     });
@@ -986,6 +1050,7 @@ export class StoryScene extends BasePlatformScene {
         speaker: 'Voice Beneath the Ice',
         text: 'You are searching for something that must remain forgotten.',
       };
+      this.lockForEnding();
       this.time.delayedCall(1500, () => this.finishRun(true));
       return true;
     });
@@ -998,7 +1063,7 @@ export class StoryScene extends BasePlatformScene {
     this.addCollectible('record-1', 360, 575, 'journal-page', 'record');
 
     this.addGroundRun(tileKey, 620, 550, 10);
-    this.addGroundRun(tileKey, 820, 440, 4);
+    this.addOneWayGroundRun(tileKey, 820, 440, 4);
     this.spawnSlime(920, 510, 650, 1210, 102);
     this.addCollectible('record-2', 940, 405, 'journal-page', 'record');
     this.shardsGroup.create(1140, 500, 'sui-shard');
@@ -1011,7 +1076,13 @@ export class StoryScene extends BasePlatformScene {
       this.unlockExitPortal('Central chamber unlocked! Enter to receive the Yeti elder vision.');
     });
 
-    this.addExitPortal(2320, 550, false);
+    this.addExitPortal(2320, 550, false, () => {
+      if ((this.counts.record || 0) < 2) {
+        this.flashHint(`Recover both hidden Yeti elder records (${this.counts.record || 0}/2) first!`);
+        return false;
+      }
+      return true;
+    });
   }
 
   private buildTundra5(tileKey: string) {
@@ -1021,8 +1092,8 @@ export class StoryScene extends BasePlatformScene {
 
     // Frozen Lake Arena
     this.addGroundRun(tileKey, 600, 590, 24);
-    this.addGroundRun(tileKey, 760, 480, 4);
-    this.addGroundRun(tileKey, 1440, 480, 4);
+    this.addOneWayGroundRun(tileKey, 760, 480, 4);
+    this.addOneWayGroundRun(tileKey, 1440, 480, 4);
 
     this.spawnBoss(
       'boss-behemoth',
@@ -1065,8 +1136,13 @@ export class StoryScene extends BasePlatformScene {
     this.add.image(1620, 475, 'waterfall-prop').setDepth(2);
     this.shardsGroup.create(1540, 510, 'sui-shard');
     this.addInteractable('rescue-fox', 1940, 542, 'thaw-fox', 'Rescue Thaw Fox', () => {
+      if ((this.counts.crystal || 0) < 2) {
+        this.flashHint(`Investigate both purple crystal clusters (${this.counts.crystal || 0}/2) first!`);
+        return false;
+      }
       const node = this.interactables.find((i) => i.id === 'rescue-fox')!;
       node.sprite.setVisible(false);
+      soundFx.rescue();
       this.spawnThawFox(1940, 565, true);
       this.thawFoxCtrl?.setState('jump', {
         force: true,
@@ -1107,25 +1183,33 @@ export class StoryScene extends BasePlatformScene {
     this.addGroundRun(tileKey, 620, 555, 9);
     this.spawnFrostSpirit(820, 535);
 
-    this.addInteractable('speak-spirit', 820, 515, 'wood-sign', 'Speak with Frost Spirit', () => {
-      this.flags.spokeSpirit = true;
-      this.objectiveCount = Math.min(4, this.objectiveCount + 1);
-      if (this.frostSpirit && this.frostSpiritCtrl) {
-        this.frostSpiritCtrl.setFacingLeft(this.player.x < this.frostSpirit.x);
-        this.frostSpiritCtrl.setState('cast', {
-          force: true,
-          nowMs: this.time.now,
-          lockDurationMs: 1300,
-          revertToState: 'float',
-          scene: this,
-        });
-      }
-      this.speechBubble = {
-        speaker: 'Frost Spirit',
-        text: 'The Guardian is drawing energy from the Heart, disrupting Frostfall’s natural balance.',
-      };
-      return true;
-    });
+    this.addInteractable(
+      'speak-spirit',
+      820,
+      515,
+      'wood-sign',
+      'Speak with Frost Spirit',
+      () => {
+        this.flags.spokeSpirit = true;
+        this.objectiveCount = Math.min(4, this.objectiveCount + 1);
+        if (this.frostSpirit && this.frostSpiritCtrl) {
+          this.frostSpiritCtrl.setFacingLeft(this.player.x < this.frostSpirit.x);
+          this.frostSpiritCtrl.setState('cast', {
+            force: true,
+            nowMs: this.time.now,
+            lockDurationMs: 1300,
+            revertToState: 'float',
+            scene: this,
+          });
+        }
+        this.speechBubble = {
+          speaker: 'Frost Spirit',
+          text: 'The Guardian is drawing energy from the Heart, disrupting Frostfall’s natural balance.',
+        };
+        return true;
+      },
+      { hideSprite: true }
+    );
 
     // Shrine Trials
     this.addGroundRun('tile-frostfall-crystal', 1320, 520, 9);
@@ -1142,6 +1226,10 @@ export class StoryScene extends BasePlatformScene {
     this.addGroundRun('tile-frostfall-crystal', 2040, 485, 10);
     this.shardsGroup.create(2160, 435, 'sui-shard');
     this.addInteractable('shrine-2', 2380, 429, 'crystal-tower-off', 'Complete Spirit Trial', () => {
+      if (!this.flags.spokeSpirit || (this.counts.trial || 0) < 1) {
+        this.flashHint('Speak with the Frost Spirit and restore the first shrine conduit first!');
+        return false;
+      }
       const node = this.interactables.find((i) => i.id === 'shrine-2')!;
       node.sprite.setTexture('crystal-tower-on');
       this.counts.trial = (this.counts.trial || 0) + 1;
@@ -1195,6 +1283,7 @@ export class StoryScene extends BasePlatformScene {
         speaker: 'Crystal Peaks',
         text: 'Lofi finds the final fragment inside a giant purple crystal.',
       };
+      this.lockForEnding();
       this.time.delayedCall(1250, () => this.finishRun(true));
       return true;
     });
@@ -1271,6 +1360,7 @@ export class StoryScene extends BasePlatformScene {
         speaker: 'The Guardian',
         text: 'You have travelled far, little Yeti. But this is where your journey ends.',
       };
+      this.lockForEnding();
       this.time.delayedCall(1600, () => this.finishRun(true));
       return true;
     });
@@ -1283,8 +1373,8 @@ export class StoryScene extends BasePlatformScene {
 
     // Fortress Heart of Winter Arena
     this.addGroundRun(tileKey, 560, 590, 24); // 560..2096
-    this.addGroundRun(tileKey, 740, 475, 4); // left arena perch
-    this.addGroundRun(tileKey, 1540, 475, 4); // right arena perch
+    this.addOneWayGroundRun(tileKey, 740, 475, 4); // left arena perch
+    this.addOneWayGroundRun(tileKey, 1540, 475, 4); // right arena perch
 
     // Heart of Winter suspended above ancient structure
     const heartOrb = this.add.image(1260, 320, 'heart-of-winter').setDepth(7);
@@ -1334,11 +1424,9 @@ export class StoryScene extends BasePlatformScene {
         revertToState: 'run',
         scene: this,
       });
-      // Arena changes: spawn central crystal platforms
-      const p1 = this.groundGroup.create(1120, 455, 'tile-frostfall-crystal') as Phaser.Physics.Arcade.Sprite;
-      const p2 = this.groundGroup.create(1400, 455, 'tile-frostfall-crystal') as Phaser.Physics.Arcade.Sprite;
-      p1.refreshBody();
-      p2.refreshBody();
+      // Arena changes: spawn central crystal platforms (one-way so Lofi can pass underneath)
+      const p1 = this.addOneWayPlatform(1120, 455, 'tile-frostfall-crystal');
+      const p2 = this.addOneWayPlatform(1400, 455, 'tile-frostfall-crystal');
       this.phase2Platforms.push(p1, p2);
     } else if (this.boss.hp === 2 && this.boss.phase === 2) {
       this.boss.phase = 3;
@@ -1461,6 +1549,7 @@ export class StoryScene extends BasePlatformScene {
           speaker: 'Ending Cinematic',
           text: 'An ancient map reveals Frozen Tundra... A mysterious ship is visible in the distance.',
         };
+        this.lockForEnding();
         this.time.delayedCall(1400, () => this.finishRun(true));
         return true;
       });
@@ -1473,6 +1562,7 @@ export class StoryScene extends BasePlatformScene {
           speaker: 'Ending Cinematic',
           text: 'Frostfall appears beyond the storm, with green land, waterfalls and purple crystals.',
         };
+        this.lockForEnding();
         this.time.delayedCall(1500, () => this.finishRun(true));
         return true;
       });
@@ -1492,6 +1582,7 @@ export class StoryScene extends BasePlatformScene {
           speaker: 'The Last Yeti',
           text: 'The world is no longer frozen. But the journey is not over.',
         };
+        this.lockForEnding();
         this.time.delayedCall(1800, () => this.finishRun(true));
         return true;
       });
@@ -1501,7 +1592,20 @@ export class StoryScene extends BasePlatformScene {
   /* ------------------------------------------------------------------ */
   /* INTERACT & UPDATE LOOP                                             */
   /* ------------------------------------------------------------------ */
+  protected isSpotSafeForCheckpoint(px: number, footY: number): boolean {
+    if (!this.projectilesGroup) return true;
+    for (const child of this.projectilesGroup.getChildren()) {
+      const proj = child as Phaser.Physics.Arcade.Sprite;
+      if (!proj.active) continue;
+      if (Math.abs(proj.x - px) < 110 && Math.abs(proj.y - footY) < 95) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   protected onInteractPressed() {
+    if (this.runEnded || this.endingLocked) return;
     const pBody = this.player.body as Phaser.Physics.Arcade.Body;
     const sampleY = pBody.bottom - 36;
 
@@ -1511,15 +1615,17 @@ export class StoryScene extends BasePlatformScene {
       const dist = Phaser.Math.Distance.Between(this.player.x, sampleY, node.x, node.y);
       if (dist < 110) {
         const succeeded = node.onTrigger();
-        if (succeeded) {
+        if (succeeded && !node.done) {
           this.markInteractDone(node);
+          this.pushHud(true);
+        } else if (succeeded) {
           this.pushHud(true);
         }
         return;
       }
     }
 
-    // 2. Check rune switch manual trigger if present
+    // 2. Hint player to push the wooden crate onto the glowing rune (no E/USE bypass)
     if (!this.gateUnlocked && this.runeSwitch && this.runeCallback) {
       const dist = Phaser.Math.Distance.Between(
         this.player.x,
@@ -1528,14 +1634,13 @@ export class StoryScene extends BasePlatformScene {
         this.runeSwitch.y
       );
       if (dist < 105) {
-        this.runeCallback();
-        this.pushHud(true);
+        this.flashHint('Push the wooden crate onto the glowing rune to unlock the gate!');
       }
     }
   }
 
   protected updateSceneSpecific(time: number) {
-    // Safe ground checkpoints are tracked dynamically in BasePlatformScene (never landing on spikes or abyss).
+    // Safe ground checkpoints are tracked dynamically in BasePlatformScene (never landing on spikes, abyss, or active projectiles).
 
     // Crate on rune pad auto-trigger
     if (!this.gateUnlocked && this.crate && this.runeSwitch && this.runeCallback) {
@@ -1545,7 +1650,7 @@ export class StoryScene extends BasePlatformScene {
         this.runeSwitch.x,
         this.runeSwitch.y
       );
-      if (d < 48) {
+      if (d < 56) {
         this.runeCallback();
         this.pushHud(true);
       }
@@ -1590,14 +1695,8 @@ export class StoryScene extends BasePlatformScene {
             this.thawFoxCtrl.setState('sit', { nowMs: time });
           }
         }
-        const st = this.thawFoxCtrl.getState();
-        const hopOffset =
-          st === 'run'
-            ? Math.abs(Math.sin(time * 0.016)) * 3.5
-            : st === 'walk'
-            ? Math.abs(Math.sin(time * 0.011)) * 2
-            : 0;
-        this.thawFox.y = this.thawFoxBaseY - hopOffset;
+        // Real multi-frame walk/run/sit loops already contain natural stride bob & tail sway
+        this.thawFox.y = this.thawFoxBaseY;
       } else {
         this.thawFox.y = this.thawFoxBaseY - 18 + Math.sin(time * 0.01) * 0.35;
         this.thawFox.setFlipX(this.player.x < this.thawFox.x);
@@ -1607,28 +1706,41 @@ export class StoryScene extends BasePlatformScene {
     // Boss AI & projectiles
     if (this.boss && !this.boss.defeated) {
       const b = this.boss;
-      if (b.sprite.x <= b.minX) {
+      const bBody = b.sprite.body as Phaser.Physics.Arcade.Body;
+      const movePaused = time < b.pauseMoveUntil;
+
+      if (movePaused) {
+        b.sprite.setVelocityX(0);
+      } else if (b.sprite.x <= b.minX) {
         b.sprite.setVelocityX(Math.abs(b.speed));
         if (!b.controller) b.sprite.setFlipX(false);
       } else if (b.sprite.x >= b.maxX) {
         b.sprite.setVelocityX(-Math.abs(b.speed));
         if (!b.controller) b.sprite.setFlipX(true);
+      } else if (Math.abs(bBody.velocity.x) < 10) {
+        const resumeDir = this.player.x < b.sprite.x ? -1 : 1;
+        b.sprite.setVelocityX(resumeDir * Math.abs(b.speed));
+        if (!b.controller) b.sprite.setFlipX(resumeDir < 0);
       }
 
       if (b.controller) {
-        const bBody = b.sprite.body as Phaser.Physics.Arcade.Body;
         if (!b.controller.isLocked(time)) {
-          b.controller.setFacingLeft(bBody.velocity.x < 0);
-          b.controller.setState(b.speed >= 155 ? 'run' : 'walk', { nowMs: time });
+          if (movePaused) {
+            b.controller.setFacingLeft(this.player.x < b.sprite.x);
+            b.controller.setState('idle', { nowMs: time });
+          } else {
+            b.controller.setFacingLeft(bBody.velocity.x < 0);
+            b.controller.setState(b.speed >= 155 ? 'run' : 'walk', { nowMs: time });
+          }
         }
-        const baseScale = b.controller.getBaseScale();
-        const stride = 1 + Math.sin(time * 0.009) * 0.018;
-        b.sprite.setScale(baseScale, baseScale * stride);
+        b.sprite.setScale(b.controller.getBaseScale());
       }
 
       if (time >= b.nextAttackAt) {
         const cooldown = b.phase === 3 ? 1650 : b.phase === 2 ? 2000 : 2500;
         b.nextAttackAt = time + cooldown;
+        b.pauseMoveUntil = Math.max(b.pauseMoveUntil, time + 360);
+        b.sprite.setVelocityX(0);
         const dir = this.player.x < b.sprite.x ? -1 : 1;
         if (b.controller) {
           b.controller.setFacingLeft(dir < 0);
@@ -1640,6 +1752,7 @@ export class StoryScene extends BasePlatformScene {
             scene: this,
           });
         }
+        soundFx.bossCast();
         const proj = this.projectilesGroup.create(
           b.sprite.x + dir * 40,
           b.floorY - 46,
@@ -1648,8 +1761,16 @@ export class StoryScene extends BasePlatformScene {
         proj.setDepth(9);
         proj.setVelocityX(dir * (b.phase >= 2 ? 310 : 245));
         this.time.delayedCall(3400, () => {
-          if (proj.active) proj.destroy();
+          if (!this.runEnded && proj.active) proj.destroy();
         });
+      }
+    }
+
+    // Clean up any projectiles leaving the world bounds
+    for (const child of this.projectilesGroup.getChildren()) {
+      const proj = child as Phaser.Physics.Arcade.Sprite;
+      if (proj.active && (proj.x < -80 || proj.x > this.worldWidth + 80)) {
+        proj.destroy();
       }
     }
   }

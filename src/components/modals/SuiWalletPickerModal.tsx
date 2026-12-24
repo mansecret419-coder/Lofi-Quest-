@@ -43,7 +43,7 @@ export function SuiWalletPickerModal({ open, onClose, onConnected }: SuiWalletPi
 
   return (
     <div className="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-sm w-full p-5 flex flex-col gap-3.5">
+      <div className="navy-panel rounded-2xl max-w-sm w-full max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <SuiDropletIcon className="w-5 h-6" />
