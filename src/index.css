@@ -82,6 +82,22 @@
     0 2px 0 #1b2840;
 }
 
+@keyframes lofi-board-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.board-timer-bar {
+  transform-origin: left center;
+  animation-name: lofi-board-timer;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -19,6 +19,7 @@ export class RescueScene extends BasePlatformScene {
   private swayingBridge: Phaser.Physics.Arcade.Sprite[] = [];
   private exitPortal!: Phaser.Physics.Arcade.Sprite;
   private exitUnlocked = false;
+  private shownCueIds = new Set<number>();
 
   constructor() {
     super({ key: 'RescueScene' });
@@ -41,9 +42,10 @@ export class RescueScene extends BasePlatformScene {
     this.cages = [];
     this.swayingBridge = [];
     this.exitUnlocked = false;
+    this.shownCueIds = new Set<number>();
 
     this.setupCommonWorld('bg-rescue', 'tile-snow-night');
-    this.flashHint('Cross the moonlit ruins and press E / USE near each cage to rescue 3 Villagers!');
+    this.flashHint('Cross the moonlit ruins and press E / USE near each cage to rescue 3 Villagers!', 4500);
   }
 
   protected buildLevel(tileKey: string) {
@@ -160,20 +162,20 @@ export class RescueScene extends BasePlatformScene {
           repeat: 2,
         });
 
-        this.speechBubble = {
-          speaker: c.speaker,
-          text:
-            this.objectiveCount >= this.objectiveTotal
-              ? 'All villagers are safe! Head to the Moonlit Escape Portal!'
-              : 'Thank you, Lofi! Please save the rest of us!',
-        };
+        this.showSpeechBubble(
+          c.speaker,
+          this.objectiveCount >= this.objectiveTotal
+            ? 'All villagers are safe! Head to the Moonlit Escape Portal!'
+            : 'Thank you, Lofi! Please save the rest of us!',
+          3200
+        );
 
         if (this.objectiveCount >= this.objectiveTotal) {
           this.exitUnlocked = true;
           this.exitPortal.setAlpha(1);
-          this.flashHint('3/3 Villagers Rescued! Enter the glowing Moonlit Exit Portal on the right!');
+          this.flashHint('3/3 Villagers Rescued! Enter the glowing Moonlit Exit Portal on the right!', 3500);
         } else {
-          this.flashHint(`Villager Rescued! (${this.objectiveCount}/${this.objectiveTotal}) +35 Coins`);
+          this.flashHint(`Villager Rescued! (${this.objectiveCount}/${this.objectiveTotal}) +35 Coins`, 2600);
         }
         this.pushHud(true);
         break;
@@ -193,28 +195,18 @@ export class RescueScene extends BasePlatformScene {
 
     // Safe ground checkpoints are tracked dynamically in BasePlatformScene (well clear of spikes/abyss/enemies).
 
-    // Proximity comic speech bubble
+    // Proximity comic speech bubble (shows briefly once per cage so it never blocks the path)
     const pBody = this.player.body as Phaser.Physics.Arcade.Body;
     const sampleY = pBody.bottom - 36;
-    let activeNear: VillagerCage | null = null;
     for (const c of this.cages) {
-      if (!c.rescued && Phaser.Math.Distance.Between(this.player.x, sampleY, c.x, c.y) < 180) {
-        activeNear = c;
+      if (
+        !c.rescued &&
+        !this.shownCueIds.has(c.id) &&
+        Phaser.Math.Distance.Between(this.player.x, sampleY, c.x, c.y) < 180
+      ) {
+        this.shownCueIds.add(c.id);
+        this.showSpeechBubble(c.speaker, c.plea, 3000);
         break;
-      }
-    }
-    if (activeNear) {
-      this.speechBubble = {
-        speaker: activeNear.speaker,
-        text: activeNear.plea,
-      };
-    } else if (this.speechBubble && this.objectiveCount < this.objectiveTotal) {
-      // Clear speech bubble once player walks away unless all rescued
-      const nearAny = this.cages.some(
-        (c) => Phaser.Math.Distance.Between(this.player.x, sampleY, c.x, c.y) < 215
-      );
-      if (!nearAny) {
-        this.speechBubble = null;
       }
     }
   }

@@ -28,6 +28,13 @@ export abstract class BasePlatformScene extends Phaser.Scene {
   protected activeHint: string | null = null;
   protected speechBubble: { speaker: string; text: string } | null = null;
   protected bossHud: HudSnapshot['bossHud'] = null;
+  private hintRemainingMs = 0;
+  private hintDurationMs = 0;
+  private hintSeq = 0;
+  private speechRemainingMs = 0;
+  private speechDurationMs = 0;
+  private speechSeq = 0;
+  private trackedSpeechKey: string | null = null;
 
   protected lastCheckpoint = { x: 110, y: 450 };
   protected invulnUntil = 0;
@@ -108,6 +115,13 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     this.activeHint = null;
     this.speechBubble = null;
     this.bossHud = null;
+    this.hintRemainingMs = 0;
+    this.hintDurationMs = 0;
+    this.hintSeq = 0;
+    this.speechRemainingMs = 0;
+    this.speechDurationMs = 0;
+    this.speechSeq = 0;
+    this.trackedSpeechKey = null;
   }
 
   protected preloadLofiAssets() {
@@ -375,15 +389,69 @@ export abstract class BasePlatformScene extends Phaser.Scene {
     this.pushHud(true);
   }
 
-  protected flashHint(msg: string) {
+  protected flashHint(msg: string, durationMs = 2800) {
     this.activeHint = msg;
+    this.hintDurationMs = durationMs;
+    this.hintRemainingMs = durationMs;
+    this.hintSeq += 1;
     this.pushHud(true);
-    this.time.delayedCall(2600, () => {
-      if (this.activeHint === msg) {
-        this.activeHint = null;
-        this.pushHud(true);
+  }
+
+  protected showSpeechBubble(speaker: string, text: string, durationMs = 3000) {
+    this.speechBubble = { speaker, text };
+    this.trackedSpeechKey = `${speaker}::${text}`;
+    this.speechDurationMs = durationMs;
+    this.speechRemainingMs = durationMs;
+    this.speechSeq += 1;
+    this.pushHud(true);
+  }
+
+  private syncSpeechTimer(deltaMs: number): boolean {
+    let changed = false;
+    if (this.speechBubble) {
+      const key = `${this.speechBubble.speaker}::${this.speechBubble.text}`;
+      if (this.trackedSpeechKey !== key) {
+        // Subclass assigned this.speechBubble directly — start a short auto-dismiss timer
+        this.trackedSpeechKey = key;
+        this.speechDurationMs = 3000;
+        this.speechRemainingMs = 3000;
+        this.speechSeq += 1;
+        changed = true;
+      } else if (deltaMs > 0) {
+        this.speechRemainingMs -= deltaMs;
+        if (this.speechRemainingMs <= 0) {
+          this.speechBubble = null;
+          this.trackedSpeechKey = null;
+          this.speechRemainingMs = 0;
+          this.speechDurationMs = 0;
+          changed = true;
+        }
       }
-    });
+    } else if (this.trackedSpeechKey !== null) {
+      this.trackedSpeechKey = null;
+      this.speechRemainingMs = 0;
+      this.speechDurationMs = 0;
+      changed = true;
+    }
+    return changed;
+  }
+
+  private tickBoardTimers(delta: number): boolean {
+    const dt = Math.min(Math.max(delta, 0), 100);
+    let changed = false;
+    if (this.activeHint) {
+      this.hintRemainingMs -= dt;
+      if (this.hintRemainingMs <= 0) {
+        this.activeHint = null;
+        this.hintRemainingMs = 0;
+        this.hintDurationMs = 0;
+        changed = true;
+      }
+    }
+    if (this.syncSpeechTimer(dt)) {
+      changed = true;
+    }
+    return changed;
   }
 
   private handleSlimeCollision(slime: Phaser.Physics.Arcade.Sprite) {
@@ -733,13 +801,18 @@ export abstract class BasePlatformScene extends Phaser.Scene {
 
     this.updateSceneSpecific(time, delta);
 
-    if (time - this.lastHudPushAt > 250) {
+    const boardsChanged = this.tickBoardTimers(delta);
+    if (boardsChanged) {
+      this.pushHud(true);
+    } else if (time - this.lastHudPushAt > 250) {
       this.pushHud(false);
     }
   }
 
   protected pushHud(force: boolean) {
     if (!force && this.time.now - this.lastHudPushAt < 200) return;
+    // Ensure any direct speechBubble assignment right before pushHud(true) starts its timer immediately
+    this.syncSpeechTimer(0);
     this.lastHudPushAt = this.time.now;
     const elapsedSec = Math.max(
       0,
@@ -754,7 +827,11 @@ export abstract class BasePlatformScene extends Phaser.Scene {
       objectiveTotal: this.objectiveTotal,
       objectiveLabel: this.objectiveLabel,
       hintText: this.activeHint,
+      hintDurationMs: this.hintDurationMs,
+      hintSeq: this.hintSeq,
       speechBubble: this.speechBubble,
+      speechDurationMs: this.speechDurationMs,
+      speechSeq: this.speechSeq,
       bossHud: this.bossHud,
       elapsedSec,
       paused: this.isPaused,

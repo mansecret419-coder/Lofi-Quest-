@@ -92,7 +92,11 @@ export interface HudSnapshot {
   objectiveTotal: number;
   objectiveLabel: string;
   hintText: string | null;
+  hintDurationMs?: number;
+  hintSeq?: number;
   speechBubble: { speaker: string; text: string } | null;
+  speechDurationMs?: number;
+  speechSeq?: number;
   bossHud?: {
     name: string;
     hp: number;

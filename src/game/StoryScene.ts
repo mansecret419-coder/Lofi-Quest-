@@ -194,7 +194,7 @@ export class StoryScene extends BasePlatformScene {
       this.damagePlayer(1, 'Hit by an ice blast!');
     });
 
-    this.flashHint(`${levelCfg.code} ${levelCfg.title}: ${levelCfg.objectivesList[0] || levelCfg.objectiveTitle}`);
+    this.flashHint(`${levelCfg.code} ${levelCfg.title}: ${levelCfg.objectivesList[0] || levelCfg.objectiveTitle}`, 4500);
   }
 
   protected buildLevel(tileKey: string) {

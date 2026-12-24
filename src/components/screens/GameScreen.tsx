@@ -71,6 +71,8 @@ export function GameScreen({
   });
   const [paused, setPaused] = useState(false);
   const [introOpen, setIntroOpen] = useState(level.mode === 'story');
+  const [showControlsHint, setShowControlsHint] = useState(true);
+  const controlsRemainingMsRef = useRef(4500);
 
   const skin =
     COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
@@ -102,6 +104,8 @@ export function GameScreen({
     const shouldShowIntro = level.mode === 'story';
     introOpenRef.current = shouldShowIntro;
     setIntroOpen(shouldShowIntro);
+    controlsRemainingMsRef.current = 4500;
+    setShowControlsHint(true);
 
     const SceneClass = level.mode === 'story' ? StoryScene : RescueScene;
 
@@ -160,6 +164,26 @@ export function GameScreen({
       game.destroy(true);
     };
   }, [level.id, level.mode, level.title, runAttemptKey, onRunComplete]);
+
+  // Show the bottom keyboard controls bar only for the first 4.5s of active play
+  useEffect(() => {
+    controlsRemainingMsRef.current = 4500;
+    setShowControlsHint(true);
+  }, [level.id, runAttemptKey]);
+
+  useEffect(() => {
+    if (!showControlsHint || introOpen || paused || hasResult || settingsOpen) return;
+    const startedAt = Date.now();
+    const waitMs = Math.max(0, controlsRemainingMsRef.current);
+    const id = window.setTimeout(() => {
+      controlsRemainingMsRef.current = 0;
+      setShowControlsHint(false);
+    }, waitMs);
+    return () => {
+      window.clearTimeout(id);
+      controlsRemainingMsRef.current = Math.max(0, controlsRemainingMsRef.current - (Date.now() - startedAt));
+    };
+  }, [showControlsHint, introOpen, paused, hasResult, settingsOpen, level.id, runAttemptKey]);
 
   const setTouch = (key: keyof TouchInputState, active: boolean) => {
     touchInputRef.current[key] = active;
@@ -245,6 +269,44 @@ export function GameScreen({
               </div>
             </div>
           )}
+
+          {/* Timed Instruction Blueboard & Speech Whiteboard — kept in top sky clear of Lofi's path */}
+          {!introOpen && !hasResult && hud.hintText && (
+            <div
+              key={`hint-${hud.hintSeq ?? 0}-${hud.hintText}`}
+              className="relative overflow-hidden px-3.5 py-1 rounded-xl bg-[#091830]/92 border border-cyan-300/60 text-[11px] md:text-xs font-bold text-cyan-100 shadow-lg text-center max-w-sm"
+            >
+              <span>{hud.hintText}</span>
+              <div
+                className="board-timer-bar absolute bottom-0 inset-x-0 h-[2.5px] bg-cyan-300/85"
+                style={{
+                  animationDuration: `${hud.hintDurationMs || 2800}ms`,
+                  animationPlayState: paused || settingsOpen ? 'paused' : 'running',
+                }}
+              />
+            </div>
+          )}
+
+          {!introOpen && !hasResult && hud.speechBubble && (
+            <div
+              key={`speech-${hud.speechSeq ?? 0}-${hud.speechBubble.speaker}-${hud.speechBubble.text}`}
+              className="relative overflow-hidden max-w-sm rounded-xl bg-white/95 text-slate-950 border-2 border-[#0b1c36] px-3.5 py-1.5 shadow-xl text-center"
+            >
+              <div className="text-[9px] font-black uppercase tracking-wider text-sky-700 leading-tight">
+                {hud.speechBubble.speaker}
+              </div>
+              <div className="text-[11px] md:text-xs font-extrabold leading-snug">
+                &ldquo;{hud.speechBubble.text}&rdquo;
+              </div>
+              <div
+                className="board-timer-bar absolute bottom-0 inset-x-0 h-[2.5px] bg-sky-500/85"
+                style={{
+                  animationDuration: `${hud.speechDurationMs || 3000}ms`,
+                  animationPlayState: paused || settingsOpen ? 'paused' : 'running',
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {/* Top-Right Currencies + Pause Button */}
@@ -276,26 +338,6 @@ export function GameScreen({
             {paused ? <Play className="w-5 h-5" /> : <Pause className="w-5 h-5" />}
           </button>
         </div>
-      </div>
-
-      {/* Rescue Mode Speech Bubble / Gameplay Hint */}
-      <div className="absolute inset-x-0 bottom-20 sm:bottom-24 z-20 flex flex-col items-center gap-2 px-4 pointer-events-none">
-        {hud.speechBubble && (
-          <div className="max-w-sm rounded-2xl bg-white text-slate-950 border-[3px] border-[#0b1c36] px-4 py-2 shadow-xl">
-            <div className="text-[10px] font-black uppercase tracking-wider text-sky-700">
-              {hud.speechBubble.speaker}
-            </div>
-            <div className="text-xs md:text-sm font-extrabold leading-snug">
-              &ldquo;{hud.speechBubble.text}&rdquo;
-            </div>
-          </div>
-        )}
-
-        {hud.hintText && (
-          <div className="px-4 py-1.5 rounded-full bg-[#091830]/90 border border-cyan-300/55 text-xs font-bold text-cyan-100 shadow-lg text-center">
-            {hud.hintText}
-          </div>
-        )}
       </div>
 
       {/* Bottom Controls Overlay */}
@@ -347,9 +389,20 @@ export function GameScreen({
             </button>
           </div>
 
-          <div className="hidden md:block px-3 py-1 rounded-full bg-[#091830]/75 border border-sky-400/30 text-[11px] font-bold text-sky-200/85">
-            Move: A / D or &larr; / &rarr; &bull; Jump: Space / W / &uarr; &bull; Action: E / F &bull; Pause: P / Esc
-          </div>
+          {showControlsHint && !introOpen && !hasResult && (
+            <div className="hidden md:block relative overflow-hidden px-3 py-1 rounded-full bg-[#091830]/80 border border-sky-400/35 text-[11px] font-bold text-sky-200/90">
+              <span>
+                Move: A / D or &larr; / &rarr; &bull; Jump: Space / W / &uarr; &bull; Action: E / F &bull; Pause: P / Esc
+              </span>
+              <div
+                className="board-timer-bar absolute bottom-0 inset-x-0 h-[2px] bg-sky-300/75"
+                style={{
+                  animationDuration: '4500ms',
+                  animationPlayState: paused || settingsOpen ? 'paused' : 'running',
+                }}
+              />
+            </div>
+          )}
 
           {/* Bottom-Right Action (USE) + Jump Buttons */}
           <div className="flex items-center gap-3 pointer-events-auto">
