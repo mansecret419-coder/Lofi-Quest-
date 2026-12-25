@@ -29,9 +29,19 @@ export default defineConfig(() => {
       },
     ],
     resolve: {
-      alias: {
-        '@': path.resolve(__dirname, '.'),
-      },
+      alias: [
+        {find: '@', replacement: path.resolve(__dirname, '.')},
+        // Use Phaser's pre-minified ESM bundle (1.37MB vs 22MB inline-sourcemapped
+        // Vite dev pre-bundle) to prevent truncated downloads / unclosed-comment
+        // SyntaxErrors in browsers and stale optimize-dep mismatches.
+        {
+          find: /^phaser$/,
+          replacement: path.resolve(__dirname, 'node_modules/phaser/dist/phaser.esm.min.js'),
+        },
+      ],
+    },
+    optimizeDeps: {
+      exclude: ['phaser'],
     },
     server: {
       host: '0.0.0.0',
