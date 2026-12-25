@@ -35,7 +35,7 @@ import {
   upgradeGuestAccount,
 } from './services/storage/gameSave';
 import { dAppKit, fetchLiveSuiBalance } from './services/sui/dappKit';
-import { completeZkLoginFromUrlHash } from './services/sui/zklogin';
+import { clearZkLoginSession, completeZkLoginFromUrlHash } from './services/sui/zklogin';
 import { GameMode, PlayerProfile, PlayerSettings, RunResult, ScreenId } from './types/game';
 import { LevelConfig } from './types/levels';
 import { ConfigStatusResponse } from './types/sui';
@@ -114,12 +114,7 @@ function LofiQuestShell() {
       })
       .catch(() => {});
 
-    completeZkLoginFromUrlHash().then((zkResult) => {
-      if (zkResult) {
-        setProfile((prev) => upgradeGuestAccount(prev, zkResult.provider, zkResult.address));
-        setScreen('lobby');
-      }
-    });
+    void completeZkLoginFromUrlHash();
   }, []);
 
   // Sync wallet connection from dApp Kit if active
@@ -199,6 +194,7 @@ function LofiQuestShell() {
   };
 
   const handleDisconnectToGuest = async () => {
+    clearZkLoginSession();
     try {
       await kit.disconnectWallet();
     } catch {
@@ -214,6 +210,26 @@ function LofiQuestShell() {
       saveProfile(next);
       return next;
     });
+  };
+
+  const handleZkLoginSuccess = (
+    provider: 'google' | 'apple',
+    address: string,
+    displayName?: string,
+  ) => {
+    setProfile((prev) => {
+      const upgraded = upgradeGuestAccount(prev, provider, address);
+      if (displayName && (prev.name === 'LofiExplorer' || prev.name.startsWith('Guest'))) {
+        const cleanName = displayName.replace(/[^a-zA-Z0-9 _-]/g, '').trim().slice(0, 20);
+        if (cleanName) {
+          const renamed = { ...upgraded, name: cleanName };
+          saveProfile(renamed);
+          return renamed;
+        }
+      }
+      return upgraded;
+    });
+    setScreen('lobby');
   };
 
   const handleUnlockCosmetic = (skinId: string) => {
@@ -242,6 +258,7 @@ function LofiQuestShell() {
             setProfile((prev) => upgradeGuestAccount(prev, 'wallet', addr));
             setScreen('lobby');
           }}
+          onZkLoginSuccess={handleZkLoginSuccess}
           onBackToLoading={() => setScreen('loading')}
           onOpenSetupDiagnostics={() => setActiveModal('diagnostics')}
         />
@@ -381,9 +398,25 @@ function LofiQuestShell() {
       {activeModal === 'accountLink' && (
         <AccountLinkModal
           profile={profile}
+          configStatus={configStatus}
           onUpgradeToWallet={(addr) => {
             setProfile((prev) => upgradeGuestAccount(prev, 'wallet', addr));
           }}
+          onUpgradeToZkLogin={(provider, addr, displayName) => {
+            setProfile((prev) => {
+              const upgraded = upgradeGuestAccount(prev, provider, addr);
+              if (displayName && (prev.name === 'LofiExplorer' || prev.name.startsWith('Guest'))) {
+                const cleanName = displayName.replace(/[^a-zA-Z0-9 _-]/g, '').trim().slice(0, 20);
+                if (cleanName) {
+                  const renamed = { ...upgraded, name: cleanName };
+                  saveProfile(renamed);
+                  return renamed;
+                }
+              }
+              return upgraded;
+            });
+          }}
+          onOpenSetupDiagnostics={() => setActiveModal('diagnostics')}
           onClose={() => setActiveModal(null)}
         />
       )}

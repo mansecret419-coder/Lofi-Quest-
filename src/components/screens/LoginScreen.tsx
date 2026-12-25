@@ -1,7 +1,11 @@
-import React, { useState } from 'react';
-import { ArrowLeft, Info, ShieldCheck, Sparkles, UserCheck, Wallet } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Info, Loader2, ShieldCheck, Sparkles, UserCheck, Wallet } from 'lucide-react';
 import { useWalletConnection } from '@mysten/dapp-kit-react';
-import { beginZkLoginOAuth, getZkLoginConfigCheck } from '../../services/sui/zklogin';
+import {
+  beginZkLoginOAuth,
+  getZkLoginConfigCheck,
+  prefetchSuiEpoch,
+} from '../../services/sui/zklogin';
 import { ConfigStatusResponse } from '../../types/sui';
 import { LofiCharacter, LofiWordmark, SuiDropletIcon } from '../common/LofiArtwork';
 import { SuiWalletPickerModal } from '../modals/SuiWalletPickerModal';
@@ -13,6 +17,7 @@ interface LoginScreenProps {
   configStatus: ConfigStatusResponse | null;
   onPlayAsGuest: () => void;
   onWalletConnected: (address: string) => void;
+  onZkLoginSuccess: (provider: 'google' | 'apple', address: string, displayName?: string) => void;
   onBackToLoading: () => void;
   onOpenSetupDiagnostics: () => void;
 }
@@ -21,19 +26,37 @@ export function LoginScreen({
   configStatus,
   onPlayAsGuest,
   onWalletConnected,
+  onZkLoginSuccess,
   onBackToLoading,
   onOpenSetupDiagnostics,
 }: LoginScreenProps) {
   const connection = useWalletConnection();
   const [connectOpen, setConnectOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
-  const zkCheck = getZkLoginConfigCheck();
+  const [needsSetupPrompt, setNeedsSetupPrompt] = useState(false);
+  const [pendingProvider, setPendingProvider] = useState<'google' | 'apple' | null>(null);
+  const zkCheck = getZkLoginConfigCheck(configStatus);
+
+  useEffect(() => {
+    prefetchSuiEpoch();
+  }, []);
 
   const handleZkLogin = async (provider: 'google' | 'apple') => {
+    if (pendingProvider) return;
     soundFx.click();
-    const res = await beginZkLoginOAuth(provider);
-    if (!res.started) {
+    setStatusNotice(null);
+    setNeedsSetupPrompt(false);
+    setPendingProvider(provider);
+    try {
+      const res = await beginZkLoginOAuth(provider, configStatus);
+      if (res.ok && res.address) {
+        onZkLoginSuccess(provider, res.address, res.name);
+        return;
+      }
       setStatusNotice(res.message);
+      setNeedsSetupPrompt(Boolean(res.needsSetup));
+    } finally {
+      setPendingProvider(null);
     }
   };
 
@@ -44,6 +67,7 @@ export function LoginScreen({
       return;
     }
     setConnectOpen(true);
+    setNeedsSetupPrompt(false);
     setStatusNotice(
       'Select an installed Sui browser wallet in the modal. If none is installed, you can install Slush / Suiet or enter immediately via Play as Guest.'
     );
@@ -96,14 +120,19 @@ export function LoginScreen({
           {/* Google zkLogin */}
           <button
             type="button"
+            disabled={pendingProvider !== null}
             onClick={() => handleZkLogin('google')}
-            className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-extrabold text-sm border-2 border-[#0b1c36] shadow flex items-center justify-between transition-transform active:translate-y-0.5"
+            className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-70 text-slate-900 font-extrabold text-sm border-2 border-[#0b1c36] shadow flex items-center justify-between transition-transform active:translate-y-0.5"
           >
             <span className="flex items-center gap-2.5">
-              <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-xs font-black flex items-center justify-center">
-                G
-              </span>
-              Continue with Google
+              {pendingProvider === 'google' ? (
+                <Loader2 className="w-5 h-5 animate-spin text-rose-500" />
+              ) : (
+                <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-xs font-black flex items-center justify-center">
+                  G
+                </span>
+              )}
+              {pendingProvider === 'google' ? 'Waiting for Google...' : 'Continue with Google'}
             </span>
             <span
               className={`text-[10px] font-bold px-2 py-0.5 rounded ${
@@ -112,19 +141,24 @@ export function LoginScreen({
                   : 'bg-slate-200 text-slate-700'
               }`}
             >
-              {zkCheck.googleReady ? 'OAuth Ready' : 'Needs OAuth Env'}
+              {zkCheck.googleReady ? 'zkLogin Ready' : 'Setup Needed'}
             </span>
           </button>
 
           {/* Apple zkLogin */}
           <button
             type="button"
+            disabled={pendingProvider !== null}
             onClick={() => handleZkLogin('apple')}
-            className="w-full py-2.5 px-4 rounded-xl bg-[#111827] hover:bg-[#1f2937] text-white font-extrabold text-sm border-2 border-sky-300/35 shadow flex items-center justify-between transition-transform active:translate-y-0.5"
+            className="w-full py-2.5 px-4 rounded-xl bg-[#111827] hover:bg-[#1f2937] disabled:opacity-70 text-white font-extrabold text-sm border-2 border-sky-300/35 shadow flex items-center justify-between transition-transform active:translate-y-0.5"
           >
             <span className="flex items-center gap-2.5">
-              <Sparkles className="w-4 h-4 text-sky-300" />
-              Continue with Apple
+              {pendingProvider === 'apple' ? (
+                <Loader2 className="w-4 h-4 animate-spin text-sky-300" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-sky-300" />
+              )}
+              {pendingProvider === 'apple' ? 'Waiting for Apple...' : 'Continue with Apple'}
             </span>
             <span
               className={`text-[10px] font-bold px-2 py-0.5 rounded ${
@@ -133,7 +167,7 @@ export function LoginScreen({
                   : 'bg-slate-700 text-slate-300'
               }`}
             >
-              {zkCheck.appleReady ? 'OAuth Ready' : 'Needs OAuth Env'}
+              {zkCheck.appleReady ? 'zkLogin Ready' : 'Setup Needed'}
             </span>
           </button>
 
@@ -172,8 +206,20 @@ export function LoginScreen({
           </button>
 
           {statusNotice && (
-            <div className="rounded-xl bg-amber-500/15 border border-amber-300/50 px-3 py-2 text-[11px] font-semibold text-amber-100 leading-snug">
-              {statusNotice}
+            <div className="rounded-xl bg-amber-500/15 border border-amber-300/50 px-3 py-2 text-[11px] font-semibold text-amber-100 leading-snug flex flex-col gap-1.5">
+              <span>{statusNotice}</span>
+              {needsSetupPrompt && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.click();
+                    onOpenSetupDiagnostics();
+                  }}
+                  className="self-start text-[11px] font-extrabold text-cyan-300 hover:text-white underline underline-offset-2"
+                >
+                  Open zkLogin Setup Guide &amp; Copy Callback URL
+                </button>
+              )}
             </div>
           )}
 
@@ -191,7 +237,7 @@ export function LoginScreen({
               className="flex items-center gap-1 text-cyan-300 hover:text-white font-bold underline underline-offset-2"
             >
               <Info className="w-3 h-3" />
-              {configStatus?.zkLogin.ready ? 'Sui Ready' : 'Setup Status'}
+              {configStatus?.zkLogin.ready ? 'zkLogin Ready' : 'Setup Status'}
             </button>
           </div>
         </div>

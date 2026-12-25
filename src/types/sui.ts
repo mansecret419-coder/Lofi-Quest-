@@ -8,6 +8,10 @@ export interface ConfigStatusResponse {
     proverConfigured: boolean;
     saltConfigured: boolean;
     enokiConfigured: boolean;
+    masterSaltConfigured?: boolean;
+    defaultProverActive?: boolean;
+    saltMode?: 'enoki' | 'custom_salt_service' | 'server_hmac' | 'ephemeral_dev_salt';
+    redirectUri?: string;
     ready: boolean;
     missing: string[];
   };
