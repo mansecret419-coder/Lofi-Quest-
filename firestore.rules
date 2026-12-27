@@ -1,0 +1,449 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net — default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Hardened Helpers
+    // ------------------------------------------------------------------
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function hasVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidScoreId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 80 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidEmailId(emailId) {
+      return emailId is string
+        && emailId.size() >= 5
+        && emailId.size() <= 128
+        && emailId.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+    function isHexColor(value) {
+      return value is string && value.size() == 7 && value.matches('^#[0-9a-fA-F]{6}$');
+    }
+    function isStringMax(value, maxLen) {
+      return value is string && value.size() <= maxLen;
+    }
+    function isBootstrapAdmin() {
+      return hasVerifiedEmail() && request.auth.token.email.lower() == 'sammyayodele19@gmail.com';
+    }
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (hasVerifiedEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())));
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints (called on BOTH create and update)
+    // ------------------------------------------------------------------
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll([
+          'tagline', 'loginWelcomeTitle', 'loginSubtitle', 'lobbyPlayHint',
+          'modeSelectSubtitle', 'storyCardBadge', 'storyCardDescription',
+          'rescueCardBadge', 'rescueCardDescription', 'announcementBanner',
+          'announcementEnabled', 'maintenanceNotice', 'maintenanceEnabled',
+          'campaignTitle', 'campaignSubtitle', 'campaignRule', 'campaignClosingLine',
+          'dailyRewards', 'loadingTips',
+          'hiddenCosmeticIds', 'hiddenKioskIds', 'hiddenLevelIds', 'hiddenEventIds', 'hiddenLinkIds',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'tagline', 'loginWelcomeTitle', 'loginSubtitle', 'lobbyPlayHint',
+          'modeSelectSubtitle', 'storyCardBadge', 'storyCardDescription',
+          'rescueCardBadge', 'rescueCardDescription', 'announcementBanner',
+          'announcementEnabled', 'maintenanceNotice', 'maintenanceEnabled',
+          'campaignTitle', 'campaignSubtitle', 'campaignRule', 'campaignClosingLine',
+          'dailyRewards', 'loadingTips',
+          'hiddenCosmeticIds', 'hiddenKioskIds', 'hiddenLevelIds', 'hiddenEventIds', 'hiddenLinkIds',
+          'updatedAt', 'updatedBy'
+        ])
+        && isStringMax(data.tagline, 120)
+        && isStringMax(data.loginWelcomeTitle, 80)
+        && isStringMax(data.loginSubtitle, 180)
+        && isStringMax(data.lobbyPlayHint, 100)
+        && isStringMax(data.modeSelectSubtitle, 120)
+        && isStringMax(data.storyCardBadge, 60)
+        && isStringMax(data.storyCardDescription, 240)
+        && isStringMax(data.rescueCardBadge, 60)
+        && isStringMax(data.rescueCardDescription, 240)
+        && isStringMax(data.announcementBanner, 240)
+        && data.announcementEnabled is bool
+        && isStringMax(data.maintenanceNotice, 240)
+        && data.maintenanceEnabled is bool
+        && isStringMax(data.campaignTitle, 100)
+        && isStringMax(data.campaignSubtitle, 160)
+        && isStringMax(data.campaignRule, 300)
+        && isStringMax(data.campaignClosingLine, 160)
+        && data.dailyRewards is list
+        && data.dailyRewards.size() >= 1
+        && data.dailyRewards.size() <= 14
+        && data.dailyRewards[0] is number
+        && data.dailyRewards[0] >= 0
+        && data.dailyRewards[0] <= 100000
+        && data.loadingTips is list
+        && data.loadingTips.size() <= 20
+        && (data.loadingTips.size() == 0 || isStringMax(data.loadingTips[0], 200))
+        && data.hiddenCosmeticIds is list && data.hiddenCosmeticIds.size() <= 50
+        && (data.hiddenCosmeticIds.size() == 0 || isStringMax(data.hiddenCosmeticIds[0], 64))
+        && data.hiddenKioskIds is list && data.hiddenKioskIds.size() <= 50
+        && (data.hiddenKioskIds.size() == 0 || isStringMax(data.hiddenKioskIds[0], 64))
+        && data.hiddenLevelIds is list && data.hiddenLevelIds.size() <= 50
+        && (data.hiddenLevelIds.size() == 0 || isStringMax(data.hiddenLevelIds[0], 64))
+        && data.hiddenEventIds is list && data.hiddenEventIds.size() <= 50
+        && (data.hiddenEventIds.size() == 0 || isStringMax(data.hiddenEventIds[0], 64))
+        && data.hiddenLinkIds is list && data.hiddenLinkIds.size() <= 50
+        && (data.hiddenLinkIds.size() == 0 || isStringMax(data.hiddenLinkIds[0], 64))
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidCosmetic(data, docId) {
+      return data.keys().hasAll([
+          'id', 'name', 'description', 'scarfColor', 'scarfAccent', 'backpackColor',
+          'source', 'priceCoins', 'priceSui', 'enabled', 'sortOrder',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'description', 'scarfColor', 'scarfAccent', 'backpackColor',
+          'source', 'priceCoins', 'priceSui', 'enabled', 'sortOrder',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.id == docId
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && isStringMax(data.description, 200)
+        && isHexColor(data.scarfColor)
+        && isHexColor(data.scarfAccent)
+        && isHexColor(data.backpackColor)
+        && data.source in ['local', 'onchain']
+        && data.priceCoins is number && data.priceCoins >= 0 && data.priceCoins <= 1000000
+        && isStringMax(data.priceSui, 32)
+        && data.enabled is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidKioskItem(data, docId) {
+      return data.keys().hasAll([
+          'itemId', 'name', 'description', 'priceMist', 'priceSuiDisplay',
+          'cosmeticId', 'sellerAddress', 'enabled', 'sortOrder',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'itemId', 'name', 'description', 'priceMist', 'priceSuiDisplay',
+          'cosmeticId', 'sellerAddress', 'enabled', 'sortOrder',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.itemId == docId
+        && isValidId(data.itemId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && isStringMax(data.description, 240)
+        && isStringMax(data.priceMist, 32)
+        && isStringMax(data.priceSuiDisplay, 32)
+        && isStringMax(data.cosmeticId, 64)
+        && isStringMax(data.sellerAddress, 80)
+        && data.enabled is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidLevelOverride(data, docId) {
+      return data.keys().hasAll([
+          'id', 'code', 'islandId', 'islandName', 'orderInIsland', 'mode',
+          'title', 'subtitle', 'storyIntro', 'objectivesList', 'objectiveTitle',
+          'objectiveTotal', 'endingText', 'endingQuote', 'closingLine',
+          'isBoss', 'bossName', 'recommendedPower', 'rewardCoins', 'rewardXp',
+          'enabled', 'isCustom', 'templateLevelId', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'islandId', 'islandName', 'orderInIsland', 'mode',
+          'title', 'subtitle', 'storyIntro', 'objectivesList', 'objectiveTitle',
+          'objectiveTotal', 'endingText', 'endingQuote', 'closingLine',
+          'isBoss', 'bossName', 'recommendedPower', 'rewardCoins', 'rewardXp',
+          'enabled', 'isCustom', 'templateLevelId', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.id == docId
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 16
+        && data.islandId in ['frostpeak', 'tundra', 'frostfall', 'moonruins']
+        && isStringMax(data.islandName, 60)
+        && data.orderInIsland is number && data.orderInIsland >= 1 && data.orderInIsland <= 100
+        && data.mode in ['story', 'rescue']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && isStringMax(data.subtitle, 200)
+        && isStringMax(data.storyIntro, 600)
+        && data.objectivesList is list
+        && data.objectivesList.size() <= 10
+        && (data.objectivesList.size() == 0 || isStringMax(data.objectivesList[0], 160))
+        && isStringMax(data.objectiveTitle, 160)
+        && data.objectiveTotal is number && data.objectiveTotal >= 1 && data.objectiveTotal <= 20
+        && isStringMax(data.endingText, 600)
+        && isStringMax(data.endingQuote, 240)
+        && isStringMax(data.closingLine, 180)
+        && data.isBoss is bool
+        && isStringMax(data.bossName, 80)
+        && data.recommendedPower is number && data.recommendedPower >= 1 && data.recommendedPower <= 100
+        && data.rewardCoins is number && data.rewardCoins >= 0 && data.rewardCoins <= 100000
+        && data.rewardXp is number && data.rewardXp >= 0 && data.rewardXp <= 100000
+        && data.enabled is bool
+        && data.isCustom is bool
+        && isStringMax(data.templateLevelId, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidGameEvent(data, docId) {
+      return data.keys().hasAll([
+          'id', 'title', 'description', 'badgeText', 'accentColor',
+          'active', 'sortOrder', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'description', 'badgeText', 'accentColor',
+          'active', 'sortOrder', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.id == docId
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && isStringMax(data.description, 300)
+        && isStringMax(data.badgeText, 24)
+        && data.accentColor in ['cyan', 'violet', 'amber', 'emerald', 'rose']
+        && data.active is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidCommunityLink(data, docId) {
+      return data.keys().hasAll([
+          'id', 'label', 'handle', 'sortOrder', 'enabled',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'label', 'handle', 'sortOrder', 'enabled',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.id == docId
+        && isValidId(data.id)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 48
+        && data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 120
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.enabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidLeaderboardRecord(data, docId) {
+      return data.keys().hasAll([
+          'id', 'playerName', 'mode', 'levelId', 'score', 'durationSec',
+          'coins', 'authType', 'verification', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'playerName', 'mode', 'levelId', 'score', 'durationSec',
+          'coins', 'authType', 'verification', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.id == docId
+        && isValidId(data.id)
+        && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 24
+        && data.mode in ['story', 'rescue']
+        && isValidId(data.levelId)
+        && data.score is number && data.score >= 0 && data.score <= 10000000
+        && data.durationSec is number && data.durationSec >= 1 && data.durationSec <= 86400
+        && data.coins is number && data.coins >= 0 && data.coins <= 1000000
+        && data.authType in ['guest', 'google', 'apple', 'wallet']
+        && data.verification in ['Offchain Submitted', 'Offchain Verified']
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidHiddenScore(data, docId) {
+      return data.keys().hasAll(['scoreId', 'reason', 'active', 'createdAt', 'updatedBy'])
+        && data.keys().hasOnly(['scoreId', 'reason', 'active', 'createdAt', 'updatedBy'])
+        && data.scoreId == docId
+        && isValidScoreId(data.scoreId)
+        && isStringMax(data.reason, 160)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidAdminUser(data, docEmailLower) {
+      return data.keys().hasAll(['email', 'note', 'addedAt', 'addedBy'])
+        && data.keys().hasOnly(['email', 'note', 'addedAt', 'addedBy'])
+        && isValidEmailId(docEmailLower)
+        && data.email is string && data.email.lower() == docEmailLower && data.email.size() <= 128
+        && isStringMax(data.note, 120)
+        && data.addedAt is timestamp
+        && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128;
+    }
+
+    // ------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------
+
+    // Global Site Config (document ID strictly 'site')
+    match /gameConfig/{configId} {
+      allow get: if configId == 'site';
+      allow create: if configId == 'site' && isSignedIn() && isValidSiteConfig(incoming()) && isAdmin();
+      allow update: if configId == 'site' && isSignedIn() && isValidSiteConfig(incoming()) && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'tagline', 'loginWelcomeTitle', 'loginSubtitle', 'lobbyPlayHint',
+          'modeSelectSubtitle', 'storyCardBadge', 'storyCardDescription',
+          'rescueCardBadge', 'rescueCardDescription', 'announcementBanner',
+          'announcementEnabled', 'maintenanceNotice', 'maintenanceEnabled',
+          'campaignTitle', 'campaignSubtitle', 'campaignRule', 'campaignClosingLine',
+          'dailyRewards', 'loadingTips',
+          'hiddenCosmeticIds', 'hiddenKioskIds', 'hiddenLevelIds', 'hiddenEventIds', 'hiddenLinkIds',
+          'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if configId == 'site' && isAdmin();
+    }
+
+    // Cosmetics Catalog (public live game config, admin-only write)
+    match /cosmetics/{cosmeticId} {
+      allow get: if isValidId(cosmeticId);
+      allow list: if resource.data.enabled == true || isAdmin();
+      allow create: if isSignedIn() && isValidId(cosmeticId) && isValidCosmetic(incoming(), cosmeticId)
+        && incoming().createdAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(cosmeticId) && isValidCosmetic(incoming(), cosmeticId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'scarfColor', 'scarfAccent', 'backpackColor',
+          'source', 'priceCoins', 'priceSui', 'enabled', 'sortOrder', 'updatedAt', 'updatedBy'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(cosmeticId) && isAdmin();
+    }
+
+    // Sui Kiosk Preview Catalog (public live game config, admin-only write)
+    match /kioskItems/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if resource.data.enabled == true || isAdmin();
+      allow create: if isSignedIn() && isValidId(itemId) && isValidKioskItem(incoming(), itemId)
+        && incoming().createdAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(itemId) && isValidKioskItem(incoming(), itemId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().itemId == existing().itemId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'priceMist', 'priceSuiDisplay',
+          'cosmeticId', 'sellerAddress', 'enabled', 'sortOrder', 'updatedAt', 'updatedBy'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    // Levels Overrides & Custom Levels (public live game config, admin-only write)
+    match /levels/{levelId} {
+      allow get: if isValidId(levelId);
+      allow list: if resource.data.enabled == true || isAdmin();
+      allow create: if isSignedIn() && isValidId(levelId) && isValidLevelOverride(incoming(), levelId)
+        && incoming().createdAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(levelId) && isValidLevelOverride(incoming(), levelId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'islandId', 'islandName', 'orderInIsland', 'mode',
+          'title', 'subtitle', 'storyIntro', 'objectivesList', 'objectiveTitle',
+          'objectiveTotal', 'endingText', 'endingQuote', 'closingLine',
+          'isBoss', 'bossName', 'recommendedPower', 'rewardCoins', 'rewardXp',
+          'enabled', 'isCustom', 'templateLevelId', 'updatedAt', 'updatedBy'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(levelId) && isAdmin();
+    }
+
+    // Island Events (public live game config, admin-only write)
+    match /events/{eventId} {
+      allow get: if isValidId(eventId);
+      allow list: if resource.data.active == true || isAdmin();
+      allow create: if isSignedIn() && isValidId(eventId) && isValidGameEvent(incoming(), eventId)
+        && incoming().createdAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(eventId) && isValidGameEvent(incoming(), eventId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'description', 'badgeText', 'accentColor',
+          'active', 'sortOrder', 'updatedAt', 'updatedBy'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(eventId) && isAdmin();
+    }
+
+    // Community Hub Links (public live game config, admin-only write)
+    match /communityLinks/{linkId} {
+      allow get: if isValidId(linkId);
+      allow list: if resource.data.enabled == true || isAdmin();
+      allow create: if isSignedIn() && isValidId(linkId) && isValidCommunityLink(incoming(), linkId)
+        && incoming().createdAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(linkId) && isValidCommunityLink(incoming(), linkId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'label', 'handle', 'sortOrder', 'enabled', 'updatedAt', 'updatedBy'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(linkId) && isAdmin();
+    }
+
+    // Official / Featured Leaderboard Entries (public read, admin-only write)
+    match /leaderboard/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if resource.data.mode in ['story', 'rescue'] || isAdmin();
+      allow create: if isSignedIn() && isValidId(entryId) && isValidLeaderboardRecord(incoming(), entryId)
+        && incoming().createdAt == request.time && isAdmin();
+      allow update: if isSignedIn() && isValidId(entryId) && isValidLeaderboardRecord(incoming(), entryId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'playerName', 'mode', 'levelId', 'score', 'durationSec',
+          'coins', 'authType', 'verification', 'updatedAt', 'updatedBy'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    // Moderated / Hidden Player-Submitted Scores (public read so Leaderboard hides them, admin-only write)
+    match /hiddenScores/{scoreId} {
+      allow get: if isValidScoreId(scoreId);
+      allow list: if resource.data.active == true || isAdmin();
+      allow create: if isSignedIn() && isValidScoreId(scoreId) && isValidHiddenScore(incoming(), scoreId)
+        && incoming().createdAt == request.time && isAdmin();
+      allow delete: if isValidScoreId(scoreId) && isAdmin();
+    }
+
+    // Admin Allowlist (STRICT PII isolation: only the user checking own exact email or an existing admin)
+    match /admins/{emailLower} {
+      allow get: if isValidEmailId(emailLower) && hasVerifiedEmail()
+        && (request.auth.token.email.lower() == emailLower || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidEmailId(emailLower) && isValidAdminUser(incoming(), emailLower)
+        && incoming().addedAt == request.time
+        && incoming().addedBy == request.auth.uid
+        && isAdmin();
+      allow update: if isSignedIn() && isValidEmailId(emailLower) && isValidAdminUser(incoming(), emailLower)
+        && incoming().addedAt == existing().addedAt
+        && incoming().addedBy == existing().addedBy
+        && incoming().email == existing().email
+        && incoming().diff(existing()).affectedKeys().hasOnly(['note'])
+        && isAdmin();
+      allow delete: if isValidEmailId(emailLower) && emailLower != 'sammyayodele19@gmail.com' && isAdmin();
+    }
+  }
+}

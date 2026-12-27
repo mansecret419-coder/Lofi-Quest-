@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Lightbulb, RefreshCw } from 'lucide-react';
-import { LOADING_TIPS } from '../../data/cosmetics';
+import { useGameConfig } from '../../services/config/GameConfigContext';
 import { LofiCharacter, LofiWordmark, SuiDropletIcon } from '../common/LofiArtwork';
 import { soundFx } from '../../utils/audio';
 
@@ -14,6 +14,8 @@ interface LoadingScreenProps {
 }
 
 export function LoadingScreen({ onComplete }: LoadingScreenProps) {
+  const { site } = useGameConfig();
+  const tips = site.loadingTips.length > 0 ? site.loadingTips : ['Collect resources and solve puzzles to survive!'];
   const [progress, setProgress] = useState(8);
   const [tipIndex, setTipIndex] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -21,10 +23,10 @@ export function LoadingScreen({ onComplete }: LoadingScreenProps) {
 
   useEffect(() => {
     const tipTimer = window.setInterval(() => {
-      setTipIndex((i) => (i + 1) % LOADING_TIPS.length);
+      setTipIndex((i) => (i + 1) % tips.length);
     }, 2400);
     return () => window.clearInterval(tipTimer);
-  }, []);
+  }, [tips.length]);
 
   useEffect(() => {
     let cancelled = false;
@@ -165,7 +167,7 @@ export function LoadingScreen({ onComplete }: LoadingScreenProps) {
 
             <div className="flex items-center gap-2 bg-[#0b1d3a]/85 border border-sky-400/40 rounded-full px-4 py-1 text-xs md:text-sm font-bold text-sky-100 shadow">
               <Lightbulb className="w-4 h-4 text-amber-300 shrink-0" />
-              <span>{LOADING_TIPS[tipIndex]}</span>
+              <span>{tips[tipIndex % tips.length]}</span>
             </div>
           </div>
         )}

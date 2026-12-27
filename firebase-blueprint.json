@@ -1,0 +1,346 @@
+{
+  "entities": {
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Global editable website text, banners, campaign overview copy, daily rewards schedule, and loading tips.",
+      "type": "object",
+      "properties": {
+        "tagline": { "type": "string", "maxLength": 120 },
+        "loginWelcomeTitle": { "type": "string", "maxLength": 80 },
+        "loginSubtitle": { "type": "string", "maxLength": 180 },
+        "lobbyPlayHint": { "type": "string", "maxLength": 100 },
+        "modeSelectSubtitle": { "type": "string", "maxLength": 120 },
+        "storyCardBadge": { "type": "string", "maxLength": 60 },
+        "storyCardDescription": { "type": "string", "maxLength": 240 },
+        "rescueCardBadge": { "type": "string", "maxLength": 60 },
+        "rescueCardDescription": { "type": "string", "maxLength": 240 },
+        "announcementBanner": { "type": "string", "maxLength": 240 },
+        "announcementEnabled": { "type": "boolean" },
+        "maintenanceNotice": { "type": "string", "maxLength": 240 },
+        "maintenanceEnabled": { "type": "boolean" },
+        "campaignTitle": { "type": "string", "maxLength": 100 },
+        "campaignSubtitle": { "type": "string", "maxLength": 160 },
+        "campaignRule": { "type": "string", "maxLength": 300 },
+        "campaignClosingLine": { "type": "string", "maxLength": 160 },
+        "dailyRewards": { "type": "array", "description": "Coin rewards for up to 14 consecutive daily check-ins." },
+        "loadingTips": { "type": "array", "description": "Up to 20 short tips cycled on the loading screen." },
+        "hiddenCosmeticIds": { "type": "array", "description": "Built-in cosmetic IDs hidden by admin." },
+        "hiddenKioskIds": { "type": "array", "description": "Built-in kiosk item IDs hidden by admin." },
+        "hiddenLevelIds": { "type": "array", "description": "Built-in level IDs hidden by admin." },
+        "hiddenEventIds": { "type": "array", "description": "Built-in event IDs hidden by admin." },
+        "hiddenLinkIds": { "type": "array", "description": "Built-in community link IDs hidden by admin." },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "tagline",
+        "loginWelcomeTitle",
+        "loginSubtitle",
+        "lobbyPlayHint",
+        "modeSelectSubtitle",
+        "storyCardBadge",
+        "storyCardDescription",
+        "rescueCardBadge",
+        "rescueCardDescription",
+        "announcementBanner",
+        "announcementEnabled",
+        "maintenanceNotice",
+        "maintenanceEnabled",
+        "campaignTitle",
+        "campaignSubtitle",
+        "campaignRule",
+        "campaignClosingLine",
+        "dailyRewards",
+        "loadingTips",
+        "hiddenCosmeticIds",
+        "hiddenKioskIds",
+        "hiddenLevelIds",
+        "hiddenEventIds",
+        "hiddenLinkIds",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "Cosmetic": {
+      "title": "Cosmetic",
+      "description": "Editable or custom Lofi character outfit available in the Customize modal and Marketplace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 200 },
+        "scarfColor": { "type": "string", "maxLength": 16, "pattern": "^#[0-9a-fA-F]{6}$" },
+        "scarfAccent": { "type": "string", "maxLength": 16, "pattern": "^#[0-9a-fA-F]{6}$" },
+        "backpackColor": { "type": "string", "maxLength": 16, "pattern": "^#[0-9a-fA-F]{6}$" },
+        "source": { "type": "string", "enum": ["local", "onchain"] },
+        "priceCoins": { "type": "number" },
+        "priceSui": { "type": "string", "maxLength": 32 },
+        "enabled": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "scarfColor",
+        "scarfAccent",
+        "backpackColor",
+        "source",
+        "priceCoins",
+        "priceSui",
+        "enabled",
+        "sortOrder",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "KioskPreviewItem": {
+      "title": "KioskPreviewItem",
+      "description": "Editable or custom preview item displayed in the Sui Kiosk Marketplace tab.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "priceMist": { "type": "string", "maxLength": 32 },
+        "priceSuiDisplay": { "type": "string", "maxLength": 32 },
+        "cosmeticId": { "type": "string", "maxLength": 64 },
+        "sellerAddress": { "type": "string", "maxLength": 80 },
+        "enabled": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "itemId",
+        "name",
+        "description",
+        "priceMist",
+        "priceSuiDisplay",
+        "cosmeticId",
+        "sellerAddress",
+        "enabled",
+        "sortOrder",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "LevelConfigOverride": {
+      "title": "LevelConfigOverride",
+      "description": "Admin overrides for built-in campaign/rescue levels or newly added custom levels backed by a playable template layout.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 16 },
+        "islandId": { "type": "string", "enum": ["frostpeak", "tundra", "frostfall", "moonruins"] },
+        "islandName": { "type": "string", "maxLength": 60 },
+        "orderInIsland": { "type": "number" },
+        "mode": { "type": "string", "enum": ["story", "rescue"] },
+        "title": { "type": "string", "maxLength": 80 },
+        "subtitle": { "type": "string", "maxLength": 200 },
+        "storyIntro": { "type": "string", "maxLength": 600 },
+        "objectivesList": { "type": "array", "description": "Up to 10 objective bullet points." },
+        "objectiveTitle": { "type": "string", "maxLength": 160 },
+        "objectiveTotal": { "type": "number" },
+        "endingText": { "type": "string", "maxLength": 600 },
+        "endingQuote": { "type": "string", "maxLength": 240 },
+        "closingLine": { "type": "string", "maxLength": 180 },
+        "isBoss": { "type": "boolean" },
+        "bossName": { "type": "string", "maxLength": 80 },
+        "recommendedPower": { "type": "number" },
+        "rewardCoins": { "type": "number" },
+        "rewardXp": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "isCustom": { "type": "boolean" },
+        "templateLevelId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "id",
+        "code",
+        "islandId",
+        "islandName",
+        "orderInIsland",
+        "mode",
+        "title",
+        "subtitle",
+        "storyIntro",
+        "objectivesList",
+        "objectiveTitle",
+        "objectiveTotal",
+        "endingText",
+        "endingQuote",
+        "closingLine",
+        "isBoss",
+        "bossName",
+        "recommendedPower",
+        "rewardCoins",
+        "rewardXp",
+        "enabled",
+        "isCustom",
+        "templateLevelId",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "GameEvent": {
+      "title": "GameEvent",
+      "description": "Seasonal or ongoing Island Event shown in the Lobby badge and Events modal.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "badgeText": { "type": "string", "maxLength": 24 },
+        "accentColor": { "type": "string", "enum": ["cyan", "violet", "amber", "emerald", "rose"] },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "badgeText",
+        "accentColor",
+        "active",
+        "sortOrder",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "CommunityLink": {
+      "title": "CommunityLink",
+      "description": "Community channel card displayed inside the Lobby Community Hub modal.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "maxLength": 48 },
+        "handle": { "type": "string", "maxLength": 120 },
+        "sortOrder": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "id",
+        "label",
+        "handle",
+        "sortOrder",
+        "enabled",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "LeaderboardRecord": {
+      "title": "LeaderboardRecord",
+      "description": "Admin-managed or featured official leaderboard entry stored persistently in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerName": { "type": "string", "maxLength": 24 },
+        "mode": { "type": "string", "enum": ["story", "rescue"] },
+        "levelId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "score": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "coins": { "type": "number" },
+        "authType": { "type": "string", "enum": ["guest", "google", "apple", "wallet"] },
+        "verification": { "type": "string", "enum": ["Offchain Submitted", "Offchain Verified"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "id",
+        "playerName",
+        "mode",
+        "levelId",
+        "score",
+        "durationSec",
+        "coins",
+        "authType",
+        "verification",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "HiddenScore": {
+      "title": "HiddenScore",
+      "description": "Marker document hiding a moderated player-submitted leaderboard entry from /api/leaderboard.",
+      "type": "object",
+      "properties": {
+        "scoreId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "maxLength": 160 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["scoreId", "reason", "active", "createdAt", "updatedBy"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin email record granting access to manage LOFI QUEST content. Strictly isolated from public reads.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 120 },
+        "addedAt": { "type": "string", "format": "date-time" },
+        "addedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["email", "note", "addedAt", "addedBy"]
+    }
+  },
+  "firestore": {
+    "/gameConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Live global game configuration (document ID 'site'). Publicly readable; admin-only write."
+    },
+    "/cosmetics/{cosmeticId}": {
+      "schema": { "$ref": "#/entities/Cosmetic" },
+      "description": "Cosmetic skins catalog overrides and custom outfits. Publicly readable; admin-only write."
+    },
+    "/kioskItems/{itemId}": {
+      "schema": { "$ref": "#/entities/KioskPreviewItem" },
+      "description": "Sui Kiosk preview catalog overrides and custom items. Publicly readable; admin-only write."
+    },
+    "/levels/{levelId}": {
+      "schema": { "$ref": "#/entities/LevelConfigOverride" },
+      "description": "Story and Rescue level overrides and custom levels. Publicly readable; admin-only write."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/GameEvent" },
+      "description": "Active and archived Island Events. Publicly readable; admin-only write."
+    },
+    "/communityLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/CommunityLink" },
+      "description": "Community Hub social channels. Publicly readable; admin-only write."
+    },
+    "/leaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardRecord" },
+      "description": "Official / featured leaderboard entries managed by admins. Publicly readable; admin-only write."
+    },
+    "/hiddenScores/{scoreId}": {
+      "schema": { "$ref": "#/entities/HiddenScore" },
+      "description": "IDs of moderated player-submitted scores hidden from the Leaderboard modal. Publicly readable; admin-only write."
+    },
+    "/admins/{emailLower}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role allowlist keyed by lowercased email. Restricted strictly to admins and the user checking their own exact email."
+    }
+  }
+}

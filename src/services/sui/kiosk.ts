@@ -28,13 +28,15 @@ export function getKioskEnvStatus() {
   };
 }
 
-export async function loadKioskListings(): Promise<KioskLoadResult> {
+export async function loadKioskListings(
+  previewItems: KioskListingItem[] = KIOSK_PREVIEW_ITEMS
+): Promise<KioskLoadResult> {
   const status = getKioskEnvStatus();
   if (!status.configured) {
     return {
       configured: false,
       missing: status.missing,
-      listings: KIOSK_PREVIEW_ITEMS,
+      listings: previewItems,
     };
   }
 

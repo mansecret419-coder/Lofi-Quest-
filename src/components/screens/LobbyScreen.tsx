@@ -13,7 +13,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { COSMETIC_CATALOG } from '../../data/cosmetics';
+import { useGameConfig } from '../../services/config/GameConfigContext';
 import { PlayerProfile } from '../../types/game';
 import { LofiCharacter } from '../common/LofiArtwork';
 import { TopHudBar } from '../common/TopHudBar';
@@ -48,12 +48,14 @@ export function LobbyScreen({
   onOpenCustomize,
   onOpenAccountUpgrade,
 }: LobbyScreenProps) {
+  const { site, activeCosmetics, activeEvents, activeCommunityLinks } = useGameConfig();
   const [communityOpen, setCommunityOpen] = useState(false);
 
   const equippedSkin =
-    COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
+    activeCosmetics.find((c) => c.id === profile.equippedCosmeticId) || activeCosmetics[0];
   const today = new Date().toISOString().slice(0, 10);
   const dailyAvailable = profile.lastDailyClaimDate !== today;
+  const eventCountLabel = `${activeEvents.length} Active Trial${activeEvents.length === 1 ? '' : 's'}`;
 
   return (
     <div className="relative w-full h-full overflow-hidden flex flex-col justify-between">
@@ -74,6 +76,22 @@ export function LobbyScreen({
         onOpenRewards={() => onOpenRewards('daily')}
         onOpenAccountUpgrade={onOpenAccountUpgrade}
       />
+
+      {((site.maintenanceEnabled && site.maintenanceNotice) ||
+        (site.announcementEnabled && site.announcementBanner)) && (
+        <div className="relative z-20 flex flex-col items-center gap-1 px-4 mt-1 shrink-0">
+          {site.maintenanceEnabled && site.maintenanceNotice && (
+            <div className="max-w-2xl w-full rounded-xl bg-rose-600/90 border border-rose-200/70 px-3 py-1 text-center text-[11px] font-bold text-white shadow">
+              {site.maintenanceNotice}
+            </div>
+          )}
+          {site.announcementEnabled && site.announcementBanner && (
+            <div className="max-w-2xl w-full rounded-xl bg-amber-400/95 border border-[#0b1c36] px-3 py-1 text-center text-[11px] font-extrabold text-[#0b1c36] shadow">
+              {site.announcementBanner}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Middle Stage: Left Nav + Center Hero Lofi & PLAY CTA + Right Event Tiles */}
       <div className="relative z-10 flex-1 min-h-0 flex flex-col sm:flex-row items-center justify-evenly sm:justify-between gap-2 sm:gap-3 px-3 sm:px-4 md:px-6 py-1">
@@ -171,7 +189,7 @@ export function LobbyScreen({
             <span>PLAY</span>
           </button>
           <span className="mt-1 text-[10px] md:text-xs font-extrabold text-amber-200 text-stroke-dark tracking-wide">
-            Choose Story or Rescue Mode
+            {site.lobbyPlayHint}
           </span>
         </div>
 
@@ -208,10 +226,10 @@ export function LobbyScreen({
             className="navy-panel rounded-xl p-2 flex items-center gap-2 hover:border-cyan-300"
           >
             <CalendarDays className="w-5 h-5 text-cyan-300 shrink-0" />
-            <div className="text-left min-w-0">
-              <div className="font-display font-bold text-xs text-white truncate">Events</div>
-              <div className="text-[10px] font-bold text-cyan-200/80 truncate">2 Active Trials</div>
-            </div>
+              <div className="text-left min-w-0">
+                <div className="font-display font-bold text-xs text-white truncate">Events</div>
+                <div className="text-[10px] font-bold text-cyan-200/80 truncate">{eventCountLabel}</div>
+              </div>
           </button>
 
           <button
@@ -301,7 +319,7 @@ export function LobbyScreen({
               <CalendarDays className="w-4 h-4 md:w-5 md:h-5 text-cyan-300" />
             </div>
             <span className="font-display font-bold text-xs md:text-sm text-white">Events</span>
-            <span className="text-[9px] md:text-[10px] font-bold text-cyan-200/80">2 Active Trials</span>
+            <span className="text-[9px] md:text-[10px] font-bold text-cyan-200/80">{eventCountLabel}</span>
           </button>
         </div>
       </div>
@@ -316,7 +334,7 @@ export function LobbyScreen({
             </span>
             <div className="flex items-center justify-between sm:justify-start gap-1.5 md:gap-2 md:mt-1">
               <div className="flex items-center gap-1.5 md:gap-2">
-                {COSMETIC_CATALOG.slice(0, 3).map((skin) => {
+                {activeCosmetics.slice(0, 3).map((skin) => {
                   const unlocked = profile.unlockedCosmeticIds.includes(skin.id);
                   const equipped = profile.equippedCosmeticId === skin.id;
                   return (
@@ -396,14 +414,9 @@ export function LobbyScreen({
               Connect with fellow Yeti Explorers across Frostpeak Valley &amp; Moonlit Ruins, track seasonal challenges, and check upcoming Sui Kiosk drops.
             </p>
             <div className="grid grid-cols-2 gap-2.5 text-xs font-bold">
-              {[
-                { label: 'Discord Guild', handle: 'discord.gg/lofiquest' },
-                { label: 'X / Updates', handle: '@LofiQuestGame' },
-                { label: 'YouTube Guides', handle: 'youtube.com/@LofiQuest' },
-                { label: 'Sui Ecosystem Portal', handle: 'sui.io/ecosystem' },
-              ].map((channel) => (
+              {activeCommunityLinks.map((channel) => (
                 <div
-                  key={channel.label}
+                  key={channel.id}
                   className="rounded-xl bg-[#071326] border border-sky-400/35 p-3"
                 >
                   <div className="text-cyan-300 font-extrabold">{channel.label}</div>

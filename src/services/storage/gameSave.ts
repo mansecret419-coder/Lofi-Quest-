@@ -207,12 +207,16 @@ export function applyRunResult(profile: PlayerProfile, result: RunResult): Playe
   return updated;
 }
 
-export function unlockLocalCosmetic(profile: PlayerProfile, cosmeticId: string): {
+export function unlockLocalCosmetic(
+  profile: PlayerProfile,
+  cosmeticId: string,
+  catalog: typeof COSMETIC_CATALOG = COSMETIC_CATALOG
+): {
   profile: PlayerProfile;
   success: boolean;
   message: string;
 } {
-  const skin = COSMETIC_CATALOG.find((c) => c.id === cosmeticId);
+  const skin = catalog.find((c) => c.id === cosmeticId);
   if (!skin) {
     return { profile, success: false, message: 'Cosmetic item not found.' };
   }
@@ -246,7 +250,10 @@ export function unlockLocalCosmetic(profile: PlayerProfile, cosmeticId: string):
   return { profile: next, success: true, message: `Unlocked and equipped ${skin.name}!` };
 }
 
-export function claimDailyReward(profile: PlayerProfile): {
+export function claimDailyReward(
+  profile: PlayerProfile,
+  dailyRewards?: number[]
+): {
   profile: PlayerProfile;
   claimed: boolean;
   rewardCoins: number;
@@ -261,8 +268,13 @@ export function claimDailyReward(profile: PlayerProfile): {
       message: 'Daily Explorer Cache already claimed today. Come back tomorrow!',
     };
   }
-  const nextDay = (profile.claimedDailyDay % 7) + 1;
-  const rewardCoins = 50 + nextDay * 25;
+  const schedule =
+    Array.isArray(dailyRewards) && dailyRewards.length > 0
+      ? dailyRewards
+      : [75, 100, 125, 150, 175, 200, 225];
+  const totalDays = schedule.length;
+  const nextDay = (profile.claimedDailyDay % totalDays) + 1;
+  const rewardCoins = Math.max(0, Math.round(schedule[nextDay - 1] ?? 50 + nextDay * 25));
   const rewardXp = 25 + nextDay * 10;
   const updated = addXpAndCoins(
     {

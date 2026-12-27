@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowLeft, Gift, Map, ShoppingBag, Trophy } from 'lucide-react';
 import { GameMode, PlayerProfile } from '../../types/game';
-import { COSMETIC_CATALOG } from '../../data/cosmetics';
+import { useGameConfig } from '../../services/config/GameConfigContext';
 import { LofiCharacter } from '../common/LofiArtwork';
 import { TopHudBar } from '../common/TopHudBar';
 import { soundFx } from '../../utils/audio';
@@ -37,8 +37,9 @@ export function ModeSelectScreen({
   onOpenSettings,
   onOpenAccountUpgrade,
 }: ModeSelectScreenProps) {
+  const { site, activeCosmetics } = useGameConfig();
   const skin =
-    COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
+    activeCosmetics.find((c) => c.id === profile.equippedCosmeticId) || activeCosmetics[0];
 
   return (
     <div className="relative w-full h-full overflow-hidden flex flex-col justify-between">
@@ -85,7 +86,7 @@ export function ModeSelectScreen({
               GAME MODES
             </h1>
             <p className="text-xs md:text-sm font-extrabold text-amber-200 text-stroke-dark">
-              Choose your journey, Explorer!
+              {site.modeSelectSubtitle}
             </p>
           </div>
 
@@ -93,7 +94,7 @@ export function ModeSelectScreen({
             {/* STORY MODE CARD */}
             <div className="relative rounded-2xl border-[3px] border-amber-300 bg-gradient-to-b from-[#133568] to-[#0a1d3d] shadow-[0_16px_34px_rgba(3,10,24,0.75)] overflow-hidden flex flex-col">
               <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-lg bg-amber-400 border-2 border-[#0b1c36] text-[10px] font-black tracking-wider text-[#0b1c36] shadow">
-                SINGLE-PLAYER &bull; 15 LEVELS
+                {site.storyCardBadge}
               </div>
 
               <div className="h-24 sm:h-28 md:h-44 overflow-hidden relative">
@@ -111,7 +112,7 @@ export function ModeSelectScreen({
                     STORY MODE
                   </h2>
                   <p className="text-[11px] md:text-xs text-sky-100/85 font-semibold mt-1">
-                    The Last Yeti &mdash; 3 Islands, 15 Levels &amp; 3 Boss Encounters. Collect the Heart of Winter fragments.
+                    {site.storyCardDescription}
                   </p>
                 </div>
 
@@ -131,7 +132,7 @@ export function ModeSelectScreen({
             {/* RESCUE MODE CARD */}
             <div className="relative rounded-2xl border-[3px] border-violet-400/80 bg-gradient-to-b from-[#211b4b] to-[#0d1430] shadow-[0_16px_34px_rgba(3,10,24,0.75)] overflow-hidden flex flex-col">
               <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-lg bg-violet-500/90 border border-violet-200/60 text-[10px] font-black tracking-wider text-white shadow">
-                MOONLIT RUINS
+                {site.rescueCardBadge}
               </div>
 
               <div className="h-24 sm:h-28 md:h-44 overflow-hidden relative">
@@ -149,7 +150,7 @@ export function ModeSelectScreen({
                     RESCUE MODE
                   </h2>
                   <p className="text-[11px] md:text-xs text-violet-100/85 font-semibold mt-1">
-                    Save the lost citizens across swaying bridges and earn rewards.
+                    {site.rescueCardDescription}
                   </p>
                 </div>
 

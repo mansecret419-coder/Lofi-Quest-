@@ -7,6 +7,7 @@ import {
   prefetchSuiEpoch,
 } from '../../services/sui/zklogin';
 import { ConfigStatusResponse } from '../../types/sui';
+import { useGameConfig } from '../../services/config/GameConfigContext';
 import { LofiCharacter, LofiWordmark, SuiDropletIcon } from '../common/LofiArtwork';
 import { SuiWalletPickerModal } from '../modals/SuiWalletPickerModal';
 import { soundFx } from '../../utils/audio';
@@ -30,6 +31,7 @@ export function LoginScreen({
   onBackToLoading,
   onOpenSetupDiagnostics,
 }: LoginScreenProps) {
+  const { site } = useGameConfig();
   const connection = useWalletConnection();
   const [connectOpen, setConnectOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -86,9 +88,26 @@ export function LoginScreen({
       <div className="relative z-10 flex flex-col items-end px-7 pt-5">
         <LofiWordmark size="md" />
         <span className="mt-1 font-display font-bold text-sm md:text-base text-amber-200 text-stroke-dark tracking-wide">
-          Your Adventure Awaits!
+          {site.tagline}
         </span>
       </div>
+
+      {/* Live Announcement / Maintenance Banners */}
+      {((site.maintenanceEnabled && site.maintenanceNotice) ||
+        (site.announcementEnabled && site.announcementBanner)) && (
+        <div className="relative z-30 flex flex-col items-center gap-1 px-4 mt-1">
+          {site.maintenanceEnabled && site.maintenanceNotice && (
+            <div className="max-w-xl w-full rounded-xl bg-rose-600/90 border border-rose-200/70 px-3 py-1.5 text-center text-xs font-bold text-white shadow">
+              {site.maintenanceNotice}
+            </div>
+          )}
+          {site.announcementEnabled && site.announcementBanner && (
+            <div className="max-w-xl w-full rounded-xl bg-amber-400/95 border border-[#0b1c36] px-3 py-1.5 text-center text-xs font-extrabold text-[#0b1c36] shadow">
+              {site.announcementBanner}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Left Foreground Lofi with Backpack + Wooden Sui Sign */}
       <div className="hidden md:flex absolute left-6 bottom-16 z-10 items-end gap-3">
@@ -110,10 +129,10 @@ export function LoginScreen({
         <div className="navy-panel rounded-2xl w-full max-w-[390px] p-5 md:p-6 flex flex-col gap-3">
           <div className="text-center">
             <h1 className="font-display font-bold text-xl md:text-2xl tracking-wide text-white text-stroke-dark">
-              WELCOME BACK, EXPLORER!
+              {site.loginWelcomeTitle}
             </h1>
             <p className="text-xs text-sky-200/80 font-semibold mt-0.5">
-              Sign in with zkLogin, connect a Sui wallet, or play offline as Guest
+              {site.loginSubtitle}
             </p>
           </div>
 

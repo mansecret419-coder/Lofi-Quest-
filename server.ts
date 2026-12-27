@@ -4,6 +4,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { getZkLoginServerConfig, mountZkLoginRoutes } from './server/zklogin.ts';
 
 dotenv.config();
 
@@ -99,25 +100,8 @@ function isRateLimited(key: string, maxRequests: number, windowMs: number): bool
 }
 
 function getConfigStatus() {
-  const networkRaw = (process.env.SUI_NETWORK || process.env.VITE_SUI_NETWORK || 'testnet').toLowerCase();
-  const network = networkRaw === 'mainnet' || networkRaw === 'devnet' ? networkRaw : 'testnet';
-
-  const googleConfigured = Boolean(process.env.VITE_GOOGLE_CLIENT_ID?.trim());
-  const appleConfigured = Boolean(process.env.VITE_APPLE_CLIENT_ID?.trim());
-  const proverConfigured = Boolean(process.env.VITE_ZKLOGIN_PROVER_URL?.trim());
-  const saltConfigured = Boolean(process.env.VITE_ZKLOGIN_SALT_URL?.trim());
-  const enokiConfigured = Boolean(process.env.VITE_ENOKI_API_KEY?.trim());
-
-  const zkMissing: string[] = [];
-  if (!googleConfigured && !appleConfigured) {
-    zkMissing.push('VITE_GOOGLE_CLIENT_ID or VITE_APPLE_CLIENT_ID');
-  }
-  if (!enokiConfigured && !proverConfigured) {
-    zkMissing.push('VITE_ZKLOGIN_PROVER_URL (or VITE_ENOKI_API_KEY)');
-  }
-  if (!saltConfigured) {
-    zkMissing.push('VITE_ZKLOGIN_SALT_URL');
-  }
+  const zkLogin = getZkLoginServerConfig();
+  const network = zkLogin.network;
 
   const packageConfigured = Boolean(process.env.VITE_LOFI_PACKAGE_ID?.trim());
   const kioskConfigured = Boolean(process.env.VITE_KIOSK_ID?.trim());
@@ -142,15 +126,7 @@ function getConfigStatus() {
 
   return {
     network,
-    zkLogin: {
-      googleConfigured,
-      appleConfigured,
-      proverConfigured,
-      saltConfigured,
-      enokiConfigured,
-      ready: (googleConfigured || appleConfigured) && saltConfigured && (enokiConfigured || proverConfigured),
-      missing: zkMissing,
-    },
+    zkLogin,
     kiosk: {
       packageConfigured,
       kioskConfigured,
@@ -179,6 +155,7 @@ function sanitizeName(value: unknown): string {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '64kb' }));
 
@@ -336,6 +313,8 @@ async function startServer() {
         'Sponsor signing key detected, but live Enoki / sponsor keypair signer execution requires deploying the Move contract target on Sui and wiring transaction kind validation.',
     });
   });
+
+  mountZkLoginRoutes(app, isRateLimited);
 
   const httpServer = http.createServer(app);
 

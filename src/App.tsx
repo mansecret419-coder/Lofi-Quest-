@@ -15,17 +15,21 @@ import {
   SettingsModal,
   SuiDiagnosticsModal,
 } from './components/modals/SuiAndSystemModals';
+import { AdminScreen } from './components/screens/AdminScreen';
 import { GameScreen } from './components/screens/GameScreen';
 import { LoadingScreen } from './components/screens/LoadingScreen';
 import { LobbyScreen } from './components/screens/LobbyScreen';
 import { LoginScreen } from './components/screens/LoginScreen';
 import { ModeSelectScreen } from './components/screens/ModeSelectScreen';
 import {
+  getLevelById,
   getNextUncompletedStoryLevel,
   isStoryLevelUnlocked,
   RESCUE_PRIMARY_LEVEL,
   STORY_PRIMARY_LEVEL,
 } from './data/levels';
+import { GameConfigProvider, useGameConfig } from './services/config/GameConfigContext';
+import { ManagedLevelConfig } from './services/config/types';
 import {
   applyRunResult,
   claimDailyReward,
@@ -57,8 +61,16 @@ type ActiveModal =
 function LofiQuestShell() {
   const walletConn = useWalletConnection();
   const kit = useDAppKit();
+  const { site, activeCosmetics, storyIslands, rescueIslands } = useGameConfig();
 
-  const [screen, setScreen] = useState<ScreenId>('loading');
+  const [screen, setScreen] = useState<ScreenId>(() => {
+    if (typeof window === 'undefined') return 'loading';
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('admin') === '1' || window.location.hash === '#admin') {
+      return 'admin';
+    }
+    return 'loading';
+  });
   const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
   const [activeLevel, setActiveLevel] = useState<LevelConfig>(STORY_PRIMARY_LEVEL);
   const [runAttemptKey, setRunAttemptKey] = useState(1);
@@ -158,23 +170,51 @@ function LofiQuestShell() {
     });
   };
 
+  const resolvePlayableLevel = (level: LevelConfig): LevelConfig => {
+    const managed = level as ManagedLevelConfig;
+    if (managed.isCustom && managed.templateLevelId) {
+      const tpl = getLevelById(managed.templateLevelId);
+      return {
+        ...tpl,
+        code: level.code,
+        title: level.title,
+        subtitle: level.subtitle,
+        storyIntro: level.storyIntro,
+        objectiveTitle: level.objectiveTitle,
+        endingText: level.endingText,
+        rewardCoins: level.rewardCoins,
+        rewardXp: level.rewardXp,
+      };
+    }
+    return level;
+  };
+
   const handleStartMode = (mode: GameMode) => {
+    const liveStoryLevels = storyIslands.flatMap((i) => i.levels);
+    const liveRescueLevels = rescueIslands.flatMap((i) => i.levels);
     const target =
       mode === 'story'
-        ? getNextUncompletedStoryLevel(profile.completedLevelIds)
-        : RESCUE_PRIMARY_LEVEL;
-    setActiveLevel(target);
+        ? liveStoryLevels.find((l) => !profile.completedLevelIds.includes(l.id)) ||
+          liveStoryLevels[0] ||
+          getNextUncompletedStoryLevel(profile.completedLevelIds)
+        : liveRescueLevels[0] || RESCUE_PRIMARY_LEVEL;
+    setActiveLevel(resolvePlayableLevel(target));
     setLastResult(null);
     setRunAttemptKey((k) => k + 1);
     setScreen('gameplay');
   };
 
   const handlePlayLevel = (level: LevelConfig) => {
-    if (level.mode === 'story' && !isStoryLevelUnlocked(level.id, profile.completedLevelIds)) {
+    const managed = level as ManagedLevelConfig;
+    if (
+      !managed.isCustom &&
+      level.mode === 'story' &&
+      !isStoryLevelUnlocked(level.id, profile.completedLevelIds)
+    ) {
       return;
     }
     setActiveModal(null);
-    setActiveLevel(level);
+    setActiveLevel(resolvePlayableLevel(level));
     setLastResult(null);
     setRunAttemptKey((k) => k + 1);
     setScreen('gameplay');
@@ -233,18 +273,26 @@ function LofiQuestShell() {
   };
 
   const handleUnlockCosmetic = (skinId: string) => {
-    const res = unlockLocalCosmetic(profileRef.current, skinId);
+    const res = unlockLocalCosmetic(profileRef.current, skinId, activeCosmetics);
     profileRef.current = res.profile;
     setProfile(res.profile);
     return { success: res.success, message: res.message };
   };
 
   const handleClaimDaily = () => {
-    const res = claimDailyReward(profileRef.current);
+    const res = claimDailyReward(profileRef.current, site.dailyRewards);
     profileRef.current = res.profile;
     setProfile(res.profile);
     return { claimed: res.claimed, message: res.message };
   };
+
+  if (screen === 'admin') {
+    return (
+      <div className="w-screen h-screen overflow-hidden">
+        <AdminScreen onBack={() => setScreen('lobby')} />
+      </div>
+    );
+  }
 
   return (
     <LandscapeViewport>
@@ -390,6 +438,10 @@ function LofiQuestShell() {
           onUpdateSettings={handleUpdateSettings}
           onOpenAccountLink={() => setActiveModal('accountLink')}
           onOpenSetupDiagnostics={() => setActiveModal('diagnostics')}
+          onOpenAdmin={() => {
+            setActiveModal(null);
+            setScreen('admin');
+          }}
           onDisconnectAccount={handleDisconnectToGuest}
           onClose={() => setActiveModal(null)}
         />
@@ -434,7 +486,9 @@ function LofiQuestShell() {
 export default function App() {
   return (
     <DAppKitProvider dAppKit={dAppKit}>
-      <LofiQuestShell />
+      <GameConfigProvider>
+        <LofiQuestShell />
+      </GameConfigProvider>
     </DAppKitProvider>
   );
 }

@@ -13,16 +13,13 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
-import { COSMETIC_CATALOG } from '../../data/cosmetics';
 import {
   CAMPAIGN_OVERVIEW,
-  getLevelById,
   getNextStoryLevel,
   getPreviousStoryLevel,
   isStoryLevelUnlocked,
-  RESCUE_ISLANDS,
-  STORY_ISLANDS,
 } from '../../data/levels';
+import { useGameConfig } from '../../services/config/GameConfigContext';
 import { PlayerProfile, RunResult } from '../../types/game';
 import { LevelConfig } from '../../types/levels';
 import { GoldCoinIcon, HeartIcon, LofiCharacter } from '../common/LofiArtwork';
@@ -49,9 +46,10 @@ export function ResultsModal({
   onSwitchMode,
   onReturnLobby,
 }: ResultsModalProps) {
+  const { activeCosmetics, getLevelByIdLive } = useGameConfig();
   const [submitting, setSubmitting] = useState(false);
   const [submittedMsg, setSubmittedMsg] = useState<string | null>(null);
-  const level = getLevelById(result.levelId);
+  const level = getLevelByIdLive(result.levelId);
   const nextStoryLevel = result.mode === 'story' ? getNextStoryLevel(result.levelId) : null;
 
   const handleSubmitLeaderboard = async () => {
@@ -85,7 +83,7 @@ export function ResultsModal({
   };
 
   const skin =
-    COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
+    activeCosmetics.find((c) => c.id === profile.equippedCosmeticId) || activeCosmetics[0];
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -262,8 +260,10 @@ interface IslandSelectModalProps {
 }
 
 export function IslandSelectModal({ profile, onPlayLevel, onClose }: IslandSelectModalProps) {
+  const { site, storyIslands, rescueIslands } = useGameConfig();
   const [viewMode, setViewMode] = useState<'story' | 'rescue'>('story');
   const [showOverview, setShowOverview] = useState(false);
+  const totalStoryLevels = storyIslands.reduce((acc, isl) => acc + isl.levels.length, 0);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -271,10 +271,10 @@ export function IslandSelectModal({ profile, onPlayLevel, onClose }: IslandSelec
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 border-b border-sky-400/30">
           <div>
             <h2 className="font-display font-bold text-xl sm:text-2xl text-white">
-              {CAMPAIGN_OVERVIEW.title}
+              {site.campaignTitle}
             </h2>
             <p className="text-[11px] sm:text-xs text-sky-200/80 font-semibold">
-              {CAMPAIGN_OVERVIEW.subtitle}
+              {site.campaignSubtitle}
             </p>
           </div>
 
@@ -291,7 +291,7 @@ export function IslandSelectModal({ profile, onPlayLevel, onClose }: IslandSelec
                   : 'bg-[#071326] text-sky-200 border border-sky-400/35'
               }`}
             >
-              Story Campaign (15 Levels)
+              Story Campaign ({totalStoryLevels} Levels)
             </button>
             <button
               type="button"
@@ -339,14 +339,14 @@ export function IslandSelectModal({ profile, onPlayLevel, onClose }: IslandSelec
                   {CAMPAIGN_OVERVIEW.paragraphs.map((p, idx) => (
                     <p key={idx}>{p}</p>
                   ))}
-                  <p className="text-amber-200 font-bold">{CAMPAIGN_OVERVIEW.rule}</p>
+                  <p className="text-amber-200 font-bold">{site.campaignRule}</p>
                 </div>
               )}
             </div>
 
-            {/* 3 Maps x 5 Levels Grid */}
+            {/* 3 Maps x Levels Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              {STORY_ISLANDS.map((island) => (
+              {storyIslands.map((island) => (
                 <div
                   key={island.id}
                   className="rounded-2xl bg-[#071326] border border-sky-400/35 p-3.5 flex flex-col gap-3"
@@ -365,9 +365,11 @@ export function IslandSelectModal({ profile, onPlayLevel, onClose }: IslandSelec
 
                   <div className="flex flex-col gap-2">
                     {island.levels.map((lvl) => {
+                      const isCustomLevel = Boolean((lvl as { isCustom?: boolean }).isCustom);
                       const completed = profile.completedLevelIds.includes(lvl.id);
-                      const unlocked = isStoryLevelUnlocked(lvl.id, profile.completedLevelIds);
-                      const prevLevel = getPreviousStoryLevel(lvl.id);
+                      const unlocked =
+                        isCustomLevel || isStoryLevelUnlocked(lvl.id, profile.completedLevelIds);
+                      const prevLevel = isCustomLevel ? null : getPreviousStoryLevel(lvl.id);
                       const playable = lvl.playableInVerticalSlice && unlocked;
                       return (
                         <div
@@ -444,7 +446,7 @@ export function IslandSelectModal({ profile, onPlayLevel, onClose }: IslandSelec
               Rescue Mode is kept separate from the single-player Story Campaign.
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {RESCUE_ISLANDS.map((island) => (
+              {rescueIslands.map((island) => (
                 <div
                   key={island.id}
                   className="rounded-2xl bg-[#071326] border border-violet-400/40 p-4 flex flex-col gap-3"
@@ -498,9 +500,10 @@ export function IslandSelectModal({ profile, onPlayLevel, onClose }: IslandSelec
 /* 3. INVENTORY MODAL                                                 */
 /* ------------------------------------------------------------------ */
 export function InventoryModal({ profile, onClose }: { profile: PlayerProfile; onClose: () => void }) {
+  const { activeCosmetics } = useGameConfig();
   const [viewPose, setViewPose] = useState<LofiPoseKey>('front');
   const equippedSkin =
-    COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
+    activeCosmetics.find((c) => c.id === profile.equippedCosmeticId) || activeCosmetics[0];
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -611,10 +614,12 @@ export function RewardsEventsModal({
   onClaimDaily: () => { claimed: boolean; message: string };
   onClose: () => void;
 }) {
+  const { site, activeEvents } = useGameConfig();
   const [tab, setTab] = useState<'daily' | 'events'>(initialTab);
   const [notice, setNotice] = useState<string | null>(null);
   const today = new Date().toISOString().slice(0, 10);
   const alreadyClaimed = profile.lastDailyClaimDate === today;
+  const dailySchedule = site.dailyRewards.length > 0 ? site.dailyRewards : [75, 100, 125, 150, 175, 200, 225];
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -659,7 +664,8 @@ export function RewardsEventsModal({
         {tab === 'daily' ? (
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-7 gap-1.5">
-              {[1, 2, 3, 4, 5, 6, 7].map((day) => {
+              {dailySchedule.map((coins, idx) => {
+                const day = idx + 1;
                 const claimed = day <= profile.claimedDailyDay;
                 return (
                   <div
@@ -672,7 +678,7 @@ export function RewardsEventsModal({
                   >
                     <div className="text-[10px] font-black">D{day}</div>
                     <div className="text-[11px] font-mono-num font-bold text-amber-300 mt-1">
-                      +{50 + day * 25}
+                      +{coins}
                     </div>
                   </div>
                 );
@@ -700,33 +706,50 @@ export function RewardsEventsModal({
           </div>
         ) : (
           <div className="flex flex-col gap-2.5">
-            <div className="rounded-xl bg-[#071326] border border-cyan-400/40 p-3.5">
-              <div className="flex items-center justify-between">
-                <span className="font-display font-bold text-base text-white">
-                  The Last Yeti Story Campaign
-                </span>
-                <span className="text-[10px] font-black px-2 py-0.5 rounded bg-cyan-400/20 text-cyan-200">
-                  ACTIVE
-                </span>
+            {activeEvents.length === 0 ? (
+              <div className="rounded-xl bg-[#071326] border border-sky-400/30 p-4 text-center text-xs text-sky-200/75">
+                No active events right now. Check back soon!
               </div>
-              <p className="text-xs text-sky-200/80 mt-1">
-                Journey across Frostpeak Island, Frozen Tundra, and Frostfall to collect the Heart of Winter fragments.
-              </p>
-            </div>
-
-            <div className="rounded-xl bg-[#071326] border border-violet-400/40 p-3.5">
-              <div className="flex items-center justify-between">
-                <span className="font-display font-bold text-base text-white">
-                  Moonlit Guard Rescue
-                </span>
-                <span className="text-[10px] font-black px-2 py-0.5 rounded bg-violet-400/20 text-violet-200">
-                  ACTIVE
-                </span>
-              </div>
-              <p className="text-xs text-sky-200/80 mt-1">
-                Free all 3 stranded villagers in Moonlit Ruins without losing all 3 hearts to earn the Village Warden Seal.
-              </p>
-            </div>
+            ) : (
+              activeEvents.map((evt) => {
+                const borderClass =
+                  evt.accentColor === 'violet'
+                    ? 'border-violet-400/40'
+                    : evt.accentColor === 'amber'
+                    ? 'border-amber-400/40'
+                    : evt.accentColor === 'emerald'
+                    ? 'border-emerald-400/40'
+                    : evt.accentColor === 'rose'
+                    ? 'border-rose-400/40'
+                    : 'border-cyan-400/40';
+                const badgeClass =
+                  evt.accentColor === 'violet'
+                    ? 'bg-violet-400/20 text-violet-200'
+                    : evt.accentColor === 'amber'
+                    ? 'bg-amber-400/20 text-amber-200'
+                    : evt.accentColor === 'emerald'
+                    ? 'bg-emerald-400/20 text-emerald-200'
+                    : evt.accentColor === 'rose'
+                    ? 'bg-rose-400/20 text-rose-200'
+                    : 'bg-cyan-400/20 text-cyan-200';
+                return (
+                  <div
+                    key={evt.id}
+                    className={`rounded-xl bg-[#071326] border ${borderClass} p-3.5`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-bold text-base text-white">
+                        {evt.title}
+                      </span>
+                      <span className={`text-[10px] font-black px-2 py-0.5 rounded shrink-0 ${badgeClass}`}>
+                        {evt.badgeText}
+                      </span>
+                    </div>
+                    <p className="text-xs text-sky-200/80 mt-1">{evt.description}</p>
+                  </div>
+                );
+              })
+            )}
           </div>
         )}
       </div>
@@ -746,6 +769,7 @@ export function CustomizeModal({
   onSelectOrUnlockSkin: (skinId: string) => { success: boolean; message: string };
   onClose: () => void;
 }) {
+  const { activeCosmetics } = useGameConfig();
   const [feedback, setFeedback] = useState<string | null>(null);
 
   return (
@@ -767,7 +791,7 @@ export function CustomizeModal({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {COSMETIC_CATALOG.map((skin) => {
+          {activeCosmetics.map((skin) => {
             const unlocked = profile.unlockedCosmeticIds.includes(skin.id);
             const equipped = profile.equippedCosmeticId === skin.id;
 

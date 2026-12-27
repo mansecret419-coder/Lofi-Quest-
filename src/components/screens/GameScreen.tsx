@@ -11,7 +11,7 @@ import {
   RotateCcw,
   Settings,
 } from 'lucide-react';
-import { COSMETIC_CATALOG } from '../../data/cosmetics';
+import { useGameConfig } from '../../services/config/GameConfigContext';
 import { BasePlatformScene } from '../../game/BasePlatformScene';
 import { RescueScene } from '../../game/RescueScene';
 import { StoryScene } from '../../game/StoryScene';
@@ -74,8 +74,9 @@ export function GameScreen({
   const [showControlsHint, setShowControlsHint] = useState(true);
   const controlsRemainingMsRef = useRef(4500);
 
+  const { activeCosmetics } = useGameConfig();
   const skin =
-    COSMETIC_CATALOG.find((c) => c.id === profile.equippedCosmeticId) || COSMETIC_CATALOG[0];
+    activeCosmetics.find((c) => c.id === profile.equippedCosmeticId) || activeCosmetics[0];
 
   const introOpenRef = useRef(introOpen);
   const hasResultRef = useRef(hasResult);
