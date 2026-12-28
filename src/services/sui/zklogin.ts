@@ -4,7 +4,8 @@ import { ConfigStatusResponse } from '../../types/sui';
 import { dAppKit, defaultNetwork } from './dappKit';
 
 const ZKLOGIN_SESSION_KEY = 'lofi_quest_zklogin_ephemeral_v1';
-const POPUP_TIMEOUT_MS = 3 * 60 * 1000;
+const EPOCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const OAUTH_POPUP_TIMEOUT_MS = 5 * 60 * 1000;
 
 export interface ZkLoginConfigCheck {
   googleReady: boolean;
@@ -12,58 +13,108 @@ export interface ZkLoginConfigCheck {
   proverReady: boolean;
   saltReady: boolean;
   enokiReady: boolean;
-  redirectUri?: string;
   missing: string[];
 }
 
 export interface ZkLoginAuthResult {
   ok: boolean;
-  started: boolean;
   address?: string;
   name?: string;
   email?: string;
+  saltSource?: string;
   message: string;
   needsSetup?: boolean;
 }
 
-interface CachedEpoch {
-  epoch: number;
-  fetchedAt: number;
+interface StoredEphemeralSession {
+  provider: 'google' | 'apple';
+  maxEpoch: number;
+  randomness: string;
+  secretKey: string;
+  createdAt: number;
 }
 
-let cachedEpoch: CachedEpoch | null = null;
-let epochInFlight: Promise<number> | null = null;
+let cachedEpoch: { value: number; fetchedAt: number } | null = null;
+let epochInflight: Promise<number> | null = null;
+
+async function fetchCurrentSuiEpoch(): Promise<number> {
+  const now = Date.now();
+  if (cachedEpoch && now - cachedEpoch.fetchedAt < EPOCH_CACHE_TTL_MS) {
+    return cachedEpoch.value;
+  }
+  if (epochInflight) {
+    return epochInflight;
+  }
+
+  epochInflight = (async () => {
+    const client = dAppKit.getClient(defaultNetwork);
+    const sysState = await client.getCurrentSystemState();
+    const epoch = Number(sysState.systemState?.epoch ?? 0);
+    const safeEpoch = Number.isFinite(epoch) && epoch >= 0 ? epoch : 0;
+    cachedEpoch = { value: safeEpoch, fetchedAt: Date.now() };
+    return safeEpoch;
+  })();
+
+  try {
+    return await epochInflight;
+  } finally {
+    epochInflight = null;
+  }
+}
+
+/**
+ * Warms up the current Sui epoch cache in the background so opening the OAuth
+ * popup stays inside the browser's user-gesture window.
+ */
+export function prefetchSuiEpoch(): void {
+  if (typeof window === 'undefined') return;
+  void fetchCurrentSuiEpoch().catch(() => {
+    // Non-fatal: beginZkLoginOAuth will retry if needed
+  });
+}
+
+export function clearZkLoginSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(ZKLOGIN_SESSION_KEY);
+  } catch {
+    // Ignore storage cleanup errors
+  }
+}
 
 export function getZkLoginConfigCheck(
   configStatus?: ConfigStatusResponse | null,
 ): ZkLoginConfigCheck {
-  const srv = configStatus?.zkLogin;
-  if (srv) {
-    const missing = [...srv.missing];
-    const hasProvider = srv.googleConfigured || srv.appleConfigured;
-    const baseReady = srv.proverConfigured && srv.saltConfigured && (srv.ready || hasProvider);
+  if (configStatus?.zkLogin) {
+    const z = configStatus.zkLogin;
+    const proverReady = Boolean(z.proverConfigured || z.enokiConfigured || z.defaultProverActive);
+    const saltReady = Boolean(z.saltConfigured);
+    const networkNeedsPersistentSalt = configStatus.network === 'mainnet';
+    const saltReadyForNetwork =
+      !networkNeedsPersistentSalt ||
+      Boolean(z.enokiConfigured || z.masterSaltConfigured || z.saltMode === 'custom_salt_service');
+
     return {
-      googleReady: Boolean(srv.googleConfigured && baseReady),
-      appleReady: Boolean(srv.appleConfigured && baseReady),
-      proverReady: srv.proverConfigured,
-      saltReady: srv.saltConfigured,
-      enokiReady: srv.enokiConfigured,
-      redirectUri: srv.redirectUri,
-      missing,
+      googleReady: Boolean(z.googleConfigured && proverReady && saltReadyForNetwork),
+      appleReady: Boolean(z.appleConfigured && proverReady && saltReadyForNetwork),
+      proverReady,
+      saltReady: saltReady && saltReadyForNetwork,
+      enokiReady: Boolean(z.enokiConfigured),
+      missing: Array.isArray(z.missing) ? z.missing : [],
     };
   }
 
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() || '';
   const appleClientId = import.meta.env.VITE_APPLE_CLIENT_ID?.trim() || '';
   const proverUrl = import.meta.env.VITE_ZKLOGIN_PROVER_URL?.trim() || '';
+  const saltUrl = import.meta.env.VITE_ZKLOGIN_SALT_URL?.trim() || '';
   const enokiKey = import.meta.env.VITE_ENOKI_API_KEY?.trim() || '';
-  const network = (import.meta.env.VITE_SUI_NETWORK || 'testnet').toLowerCase();
 
   const missing: string[] = [];
   if (!googleClientId && !appleClientId) {
-    missing.push('GOOGLE_CLIENT_ID (or APPLE_CLIENT_ID)');
+    missing.push('GOOGLE_CLIENT_ID or APPLE_CLIENT_ID');
   }
-  const proverReady = Boolean(proverUrl || enokiKey || network !== 'mainnet');
+  const proverReady = Boolean(proverUrl || enokiKey || defaultNetwork !== 'mainnet');
   if (!proverReady) {
     missing.push('ENOKI_API_KEY or ZKLOGIN_PROVER_URL');
   }
@@ -72,47 +123,63 @@ export function getZkLoginConfigCheck(
     googleReady: Boolean(googleClientId && proverReady),
     appleReady: Boolean(appleClientId && proverReady),
     proverReady,
-    saltReady: true,
+    saltReady: Boolean(saltUrl || enokiKey || defaultNetwork !== 'mainnet'),
     enokiReady: Boolean(enokiKey),
     missing,
   };
 }
 
-export async function prefetchSuiEpoch(): Promise<number> {
-  if (cachedEpoch && Date.now() - cachedEpoch.fetchedAt < 5 * 60 * 1000) {
-    return cachedEpoch.epoch;
-  }
-  if (epochInFlight) {
-    return epochInFlight;
-  }
+function waitForPopupOAuthResult(popup: Window): Promise<{
+  idToken?: string;
+  state?: string;
+  error?: string;
+}> {
+  return new Promise((resolve) => {
+    let settled = false;
 
-  epochInFlight = (async () => {
-    try {
-      const client = dAppKit.getClient(defaultNetwork);
-      const sysState = await client.getCurrentSystemState();
-      const epoch = Number(sysState.systemState?.epoch ?? 0);
-      if (Number.isFinite(epoch) && epoch >= 0) {
-        cachedEpoch = { epoch, fetchedAt: Date.now() };
-        return epoch;
+    const cleanup = () => {
+      window.removeEventListener('message', onMessage);
+      window.clearInterval(closedPoll);
+      window.clearTimeout(timeoutId);
+    };
+
+    const finish = (result: { idToken?: string; state?: string; error?: string }) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        if (!popup.closed) popup.close();
+      } catch {
+        // Ignore cross-origin close errors
       }
-      return 0;
-    } catch {
-      return cachedEpoch?.epoch ?? 0;
-    } finally {
-      epochInFlight = null;
-    }
-  })();
+      resolve(result);
+    };
 
-  return epochInFlight;
-}
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.source !== popup) return;
+      const data = event.data as Record<string, unknown> | null;
+      if (!data || data.type !== 'ZKLOGIN_OAUTH_RESULT') return;
 
-export function clearZkLoginSession(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.removeItem(ZKLOGIN_SESSION_KEY);
-  } catch {
-    // Ignore storage errors in restricted contexts
-  }
+      finish({
+        idToken: typeof data.idToken === 'string' ? data.idToken : undefined,
+        state: typeof data.state === 'string' ? data.state : undefined,
+        error: typeof data.error === 'string' ? data.error : undefined,
+      });
+    };
+
+    const closedPoll = window.setInterval(() => {
+      if (popup.closed) {
+        finish({ error: 'Sign-in window was closed before completing.' });
+      }
+    }, 500);
+
+    const timeoutId = window.setTimeout(() => {
+      finish({ error: 'Sign-in timed out. Please try again.' });
+    }, OAUTH_POPUP_TIMEOUT_MS);
+
+    window.addEventListener('message', onMessage);
+  });
 }
 
 export async function beginZkLoginOAuth(
@@ -120,53 +187,57 @@ export async function beginZkLoginOAuth(
   configStatus?: ConfigStatusResponse | null,
 ): Promise<ZkLoginAuthResult> {
   if (typeof window === 'undefined') {
-    return {
-      ok: false,
-      started: false,
-      message: 'zkLogin is only available in a browser environment.',
-    };
+    return { ok: false, message: 'zkLogin is only available in the browser.' };
   }
 
   const status = getZkLoginConfigCheck(configStatus);
+  const providerLabel = provider === 'google' ? 'Google' : 'Apple';
   const isProviderReady = provider === 'google' ? status.googleReady : status.appleReady;
 
   if (!isProviderReady) {
-    const label = provider === 'google' ? 'Google' : 'Apple';
-    const detail = status.missing.length > 0 ? ` Missing: ${status.missing.join(', ')}.` : '';
+    const missingText =
+      status.missing.length > 0 ? ` (${status.missing.join(', ')})` : '';
     return {
       ok: false,
-      started: false,
       needsSetup: true,
-      message: `${label} zkLogin needs OAuth configuration before sign-in.${detail} Use Guest Mode or Connect Sui Wallet to play immediately.`,
+      message: `${providerLabel} zkLogin is not configured yet${missingText}. Open the setup guide to configure OAuth credentials and copy the callback URL, or continue with a Sui wallet / Guest Mode.`,
     };
   }
 
-  // Open popup synchronously during user gesture to avoid popup blockers
-  const width = 500;
+  // Open popup synchronously during the click gesture to avoid popup blockers
+  const width = 520;
   const height = 640;
   const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
   const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
   const popup = window.open(
     'about:blank',
     'lofi_quest_zklogin',
-    `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`,
+    `popup=yes,width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`,
   );
 
   if (!popup) {
     return {
       ok: false,
-      started: false,
-      message: 'Sign-in popup was blocked by your browser. Allow popups for this site and try again.',
+      message: 'Popup was blocked by your browser. Please allow popups for this site and try again.',
     };
   }
 
   try {
-    const currentEpoch = await prefetchSuiEpoch();
+    const currentEpoch = await fetchCurrentSuiEpoch();
     const maxEpoch = currentEpoch + 2;
 
     const ephemeralKeypair = new Ed25519Keypair();
     const randomness = generateRandomness();
     const nonce = generateNonce(ephemeralKeypair.getPublicKey(), maxEpoch, randomness);
+
+    const ephemeralSession: StoredEphemeralSession = {
+      provider,
+      maxEpoch,
+      randomness,
+      secretKey: ephemeralKeypair.getSecretKey(),
+      createdAt: Date.now(),
+    };
+    window.sessionStorage.setItem(ZKLOGIN_SESSION_KEY, JSON.stringify(ephemeralSession));
 
     const startRes = await fetch('/api/zklogin/start', {
       method: 'POST',
@@ -174,7 +245,6 @@ export async function beginZkLoginOAuth(
       credentials: 'include',
       body: JSON.stringify({ provider, nonce }),
     });
-
     const startJson = (await startRes.json().catch(() => ({}))) as {
       url?: string;
       error?: string;
@@ -182,82 +252,27 @@ export async function beginZkLoginOAuth(
     };
 
     if (!startRes.ok || !startJson.url) {
-      try {
-        popup.close();
-      } catch {
-        // Ignore close error
-      }
+      popup.close();
+      clearZkLoginSession();
       return {
         ok: false,
-        started: false,
         needsSetup: startRes.status === 503 || Boolean(startJson.missing?.length),
-        message: startJson.error || 'Unable to start zkLogin sign-in flow.',
+        message: startJson.error || `Failed to start ${providerLabel} zkLogin.`,
       };
     }
 
     popup.location.href = startJson.url;
 
-    const oauthResult = await new Promise<{
-      idToken?: string;
-      state?: string;
-      error?: string;
-    }>((resolve) => {
-      let settled = false;
-
-      const finish = (payload: { idToken?: string; state?: string; error?: string }) => {
-        if (settled) return;
-        settled = true;
-        window.removeEventListener('message', onMessage);
-        window.clearInterval(closedTimer);
-        window.clearTimeout(timeoutTimer);
-        resolve(payload);
-      };
-
-      const onMessage = (event: MessageEvent) => {
-        if (event.origin !== window.location.origin) return;
-        const data = event.data as {
-          type?: string;
-          idToken?: string;
-          state?: string;
-          error?: string;
-        } | null;
-        if (!data || data.type !== 'ZKLOGIN_OAUTH_RESULT') return;
-        finish({
-          idToken: typeof data.idToken === 'string' ? data.idToken : '',
-          state: typeof data.state === 'string' ? data.state : '',
-          error: typeof data.error === 'string' ? data.error : '',
-        });
-      };
-
-      const closedTimer = window.setInterval(() => {
-        if (popup.closed) {
-          finish({ error: 'Sign-in window was closed before completing authentication.' });
-        }
-      }, 450);
-
-      const timeoutTimer = window.setTimeout(() => {
-        try {
-          popup.close();
-        } catch {
-          // Ignore close error
-        }
-        finish({ error: 'Sign-in timed out. Please try again.' });
-      }, POPUP_TIMEOUT_MS);
-
-      window.addEventListener('message', onMessage);
-    });
-
-    try {
-      popup.close();
-    } catch {
-      // Ignore close error
+    const oauthResult = await waitForPopupOAuthResult(popup);
+    if (oauthResult.error) {
+      clearZkLoginSession();
+      return { ok: false, message: oauthResult.error };
     }
-
-    if (oauthResult.error || !oauthResult.idToken) {
+    if (!oauthResult.idToken || !oauthResult.state) {
+      clearZkLoginSession();
       return {
         ok: false,
-        started: true,
-        message: oauthResult.error || 'OAuth provider did not return an ID token.',
+        message: `${providerLabel} did not return a valid sign-in token. Please try again.`,
       };
     }
 
@@ -268,68 +283,55 @@ export async function beginZkLoginOAuth(
       body: JSON.stringify({
         provider,
         idToken: oauthResult.idToken,
-        state: oauthResult.state || '',
+        state: oauthResult.state,
       }),
     });
-
     const completeJson = (await completeRes.json().catch(() => ({}))) as {
       ok?: boolean;
       address?: string;
-      userSalt?: string;
-      email?: string;
       name?: string;
+      email?: string;
+      saltSource?: string;
       error?: string;
     };
+
+    // Clear ephemeral secret after completion so credentials do not linger in storage
+    clearZkLoginSession();
 
     if (!completeRes.ok || !completeJson.ok || !completeJson.address) {
       return {
         ok: false,
-        started: true,
-        message: completeJson.error || 'Failed to verify zkLogin identity.',
+        message: completeJson.error || `Failed to verify ${providerLabel} zkLogin token.`,
       };
-    }
-
-    try {
-      window.sessionStorage.setItem(
-        ZKLOGIN_SESSION_KEY,
-        JSON.stringify({
-          provider,
-          address: completeJson.address,
-          userSalt: completeJson.userSalt,
-          maxEpoch,
-          randomness,
-          secretKey: ephemeralKeypair.getSecretKey(),
-          jwt: oauthResult.idToken,
-          email: completeJson.email,
-          name: completeJson.name,
-        }),
-      );
-    } catch {
-      // Ignore sessionStorage errors
     }
 
     return {
       ok: true,
-      started: true,
       address: completeJson.address,
       name: completeJson.name,
       email: completeJson.email,
-      message: 'Signed in with Sui zkLogin!',
+      saltSource: completeJson.saltSource,
+      message: `Signed in with ${providerLabel} zkLogin!`,
     };
   } catch (err) {
     try {
-      popup.close();
+      if (!popup.closed) popup.close();
     } catch {
-      // Ignore close error
+      // ignore close errors
     }
+    clearZkLoginSession();
     return {
       ok: false,
-      started: false,
       message: err instanceof Error ? err.message : 'Failed to initialize zkLogin session.',
     };
   }
 }
 
+/**
+ * Legacy hash-cleanup helper. zkLogin now completes securely inside the
+ * popup + server-verified /api/zklogin/complete flow; any leftover OAuth hash
+ * fragment is stripped from the address bar without trusting unverified tokens.
+ */
 export async function completeZkLoginFromUrlHash(): Promise<{
   provider: 'google' | 'apple';
   address: string;
@@ -337,6 +339,7 @@ export async function completeZkLoginFromUrlHash(): Promise<{
   if (typeof window === 'undefined') return null;
   if (window.location.hash.includes('id_token=')) {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    clearZkLoginSession();
   }
   return null;
 }

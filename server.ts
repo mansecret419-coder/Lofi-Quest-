@@ -4,7 +4,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { getZkLoginServerConfig, mountZkLoginRoutes } from './server/zklogin.ts';
+import { getZkLoginServerConfig, mountZkLoginRoutes } from './server/zklogin';
 
 dotenv.config();
 
@@ -100,8 +100,8 @@ function isRateLimited(key: string, maxRequests: number, windowMs: number): bool
 }
 
 function getConfigStatus() {
-  const zkLogin = getZkLoginServerConfig();
-  const network = zkLogin.network;
+  const zkConfig = getZkLoginServerConfig();
+  const network = zkConfig.network;
 
   const packageConfigured = Boolean(process.env.VITE_LOFI_PACKAGE_ID?.trim());
   const kioskConfigured = Boolean(process.env.VITE_KIOSK_ID?.trim());
@@ -126,7 +126,19 @@ function getConfigStatus() {
 
   return {
     network,
-    zkLogin,
+    zkLogin: {
+      googleConfigured: zkConfig.googleConfigured,
+      appleConfigured: zkConfig.appleConfigured,
+      proverConfigured: zkConfig.proverConfigured,
+      saltConfigured: zkConfig.saltConfigured,
+      enokiConfigured: zkConfig.enokiConfigured,
+      masterSaltConfigured: zkConfig.masterSaltConfigured,
+      defaultProverActive: zkConfig.defaultProverActive,
+      saltMode: zkConfig.saltMode,
+      redirectUri: zkConfig.redirectUri,
+      ready: zkConfig.ready,
+      missing: zkConfig.missing,
+    },
     kiosk: {
       packageConfigured,
       kioskConfigured,
@@ -177,6 +189,8 @@ async function startServer() {
   app.get('/api/config-status', (_req, res) => {
     res.json(getConfigStatus());
   });
+
+  mountZkLoginRoutes(app, isRateLimited);
 
   app.get('/api/leaderboard', (req, res) => {
     const modeFilter = req.query.mode;
@@ -313,8 +327,6 @@ async function startServer() {
         'Sponsor signing key detected, but live Enoki / sponsor keypair signer execution requires deploying the Move contract target on Sui and wiring transaction kind validation.',
     });
   });
-
-  mountZkLoginRoutes(app, isRateLimited);
 
   const httpServer = http.createServer(app);
 

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useDAppKit, useWalletConnection } from '@mysten/dapp-kit-react';
 import { SuiWalletPickerModal } from './SuiWalletPickerModal';
-import { useGameConfig } from '../../services/config/GameConfigContext';
+import { COSMETIC_CATALOG } from '../../data/cosmetics';
 import { formatShortAddress } from '../../services/sui/dappKit';
 import { loadKioskListings } from '../../services/sui/kiosk';
 import { beginZkLoginOAuth } from '../../services/sui/zklogin';
@@ -38,7 +38,6 @@ export function MarketplaceModal({
   onOpenSetupDiagnostics: () => void;
   onClose: () => void;
 }) {
-  const { activeCosmetics, activeKioskItems } = useGameConfig();
   const [kioskConfigured, setKioskConfigured] = useState(false);
   const [missingEnv, setMissingEnv] = useState<string[]>([]);
   const [listings, setListings] = useState<KioskListingItem[]>([]);
@@ -47,7 +46,7 @@ export function MarketplaceModal({
 
   useEffect(() => {
     let active = true;
-    loadKioskListings(activeKioskItems).then((res) => {
+    loadKioskListings().then((res) => {
       if (!active) return;
       setKioskConfigured(res.configured);
       setMissingEnv(res.missing);
@@ -58,7 +57,7 @@ export function MarketplaceModal({
     return () => {
       active = false;
     };
-  }, [activeKioskItems]);
+  }, []);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -99,7 +98,7 @@ export function MarketplaceModal({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {activeCosmetics.filter((c) => c.source === 'local' && (c.priceCoins ?? 0) > 0).map((skin) => {
+              {COSMETIC_CATALOG.filter((c) => c.source === 'local' && (c.priceCoins ?? 0) > 0).map((skin) => {
                 const owned = profile.unlockedCosmeticIds.includes(skin.id);
                 const equipped = profile.equippedCosmeticId === skin.id;
                 return (
@@ -219,9 +218,8 @@ export function MarketplaceModal({
 /* 2. LEADERBOARD MODAL (Backed by /api/leaderboard)                  */
 /* ------------------------------------------------------------------ */
 export function LeaderboardModal({ onClose }: { onClose: () => void }) {
-  const { officialLeaderboard, hiddenScoreIdSet } = useGameConfig();
   const [modeFilter, setModeFilter] = useState<'all' | 'story' | 'rescue'>('all');
-  const [submittedEntries, setSubmittedEntries] = useState<LeaderboardEntry[]>([]);
+  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchBoard = async (mode: 'all' | 'story' | 'rescue') => {
@@ -230,9 +228,9 @@ export function LeaderboardModal({ onClose }: { onClose: () => void }) {
       const qs = mode === 'all' ? '' : `?mode=${mode}`;
       const res = await fetch(`/api/leaderboard${qs}`);
       const json = (await res.json()) as { entries?: LeaderboardEntry[] };
-      setSubmittedEntries(Array.isArray(json.entries) ? json.entries : []);
+      setEntries(Array.isArray(json.entries) ? json.entries : []);
     } catch {
-      setSubmittedEntries([]);
+      setEntries([]);
     } finally {
       setLoading(false);
     }
@@ -241,24 +239,6 @@ export function LeaderboardModal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     fetchBoard(modeFilter);
   }, [modeFilter]);
-
-  const entries: LeaderboardEntry[] = [
-    ...officialLeaderboard
-      .filter((e) => modeFilter === 'all' || e.mode === modeFilter)
-      .map((e) => ({
-        id: e.id,
-        playerName: e.playerName,
-        mode: e.mode,
-        levelId: e.levelId,
-        score: e.score,
-        durationSec: e.durationSec,
-        coins: e.coins,
-        authType: e.authType,
-        verification: e.verification,
-        createdAt: e.createdAtIso,
-      })),
-    ...submittedEntries.filter((e) => !hiddenScoreIdSet.has(e.id)),
-  ].sort((a, b) => b.score - a.score || a.durationSec - b.durationSec);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -356,7 +336,6 @@ export function SettingsModal({
   onUpdateSettings,
   onOpenAccountLink,
   onOpenSetupDiagnostics,
-  onOpenAdmin,
   onDisconnectAccount,
   onClose,
 }: {
@@ -364,7 +343,6 @@ export function SettingsModal({
   onUpdateSettings: (next: PlayerSettings) => void;
   onOpenAccountLink: () => void;
   onOpenSetupDiagnostics: () => void;
-  onOpenAdmin?: () => void;
   onDisconnectAccount: () => void;
   onClose: () => void;
 }) {
@@ -523,19 +501,6 @@ export function SettingsModal({
               </button>
             )}
           </div>
-          {onOpenAdmin && (
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.click();
-                onOpenAdmin();
-              }}
-              className="mt-1 w-full py-2 px-3 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/45 text-xs font-extrabold text-amber-200 flex items-center justify-center gap-1.5"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Admin Console
-            </button>
-          )}
         </div>
       </div>
     </div>
@@ -556,7 +521,11 @@ export function AccountLinkModal({
   profile: PlayerProfile;
   configStatus?: ConfigStatusResponse | null;
   onUpgradeToWallet: (address: string) => void;
-  onUpgradeToZkLogin?: (provider: 'google' | 'apple', address: string, displayName?: string) => void;
+  onUpgradeToZkLogin?: (
+    provider: 'google' | 'apple',
+    address: string,
+    displayName?: string,
+  ) => void;
   onOpenSetupDiagnostics?: () => void;
   onClose: () => void;
 }) {
@@ -632,7 +601,7 @@ export function AccountLinkModal({
           <button
             type="button"
             disabled={pendingProvider !== null}
-            onClick={() => handleLinkZkLogin('google')}
+            onClick={() => void handleLinkZkLogin('google')}
             className="py-2 px-3 rounded-xl bg-white disabled:opacity-70 text-slate-950 font-extrabold text-xs"
           >
             {pendingProvider === 'google' ? 'Waiting...' : 'Link Google zkLogin'}
@@ -640,8 +609,8 @@ export function AccountLinkModal({
           <button
             type="button"
             disabled={pendingProvider !== null}
-            onClick={() => handleLinkZkLogin('apple')}
-            className="py-2 px-3 rounded-xl bg-slate-900 border border-sky-400/40 disabled:opacity-70 text-white font-extrabold text-xs"
+            onClick={() => void handleLinkZkLogin('apple')}
+            className="py-2 px-3 rounded-xl bg-slate-900 disabled:opacity-70 border border-sky-400/40 text-white font-extrabold text-xs"
           >
             {pendingProvider === 'apple' ? 'Waiting...' : 'Link Apple zkLogin'}
           </button>
@@ -666,11 +635,8 @@ export function AccountLinkModal({
             {needsSetup && onOpenSetupDiagnostics && (
               <button
                 type="button"
-                onClick={() => {
-                  soundFx.click();
-                  onOpenSetupDiagnostics();
-                }}
-                className="self-start font-extrabold text-cyan-300 hover:text-white underline"
+                onClick={onOpenSetupDiagnostics}
+                className="self-start text-[11px] font-extrabold text-cyan-300 hover:text-white underline"
               >
                 Open zkLogin Setup Guide
               </button>
@@ -701,6 +667,22 @@ export function SuiDiagnosticsModal({
   configStatus: ConfigStatusResponse | null;
   onClose: () => void;
 }) {
+  const [copied, setCopied] = useState(false);
+  const callbackUrl =
+    configStatus?.zkLogin.redirectUri ||
+    (typeof window !== 'undefined' ? `${window.location.origin}/auth/zklogin/callback` : '');
+
+  const handleCopyCallback = async () => {
+    if (!callbackUrl) return;
+    try {
+      await navigator.clipboard.writeText(callbackUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable in restricted context
+    }
+  };
+
   const rows = configStatus
     ? [
         {
@@ -712,9 +694,8 @@ export function SuiDiagnosticsModal({
           label: 'zkLogin (Google / Apple OAuth)',
           ready: configStatus.zkLogin.ready,
           detail: configStatus.zkLogin.ready
-            ? `OAuth Client ready (${configStatus.zkLogin.saltMode || 'configured'})`
+            ? 'OAuth Client + Prover/Salt configured'
             : `Missing: ${configStatus.zkLogin.missing.join(', ')}`,
-          copyValue: configStatus.zkLogin.redirectUri,
         },
         {
           label: 'Sui Kiosk & TransferPolicy',
@@ -762,6 +743,26 @@ export function SuiDiagnosticsModal({
           LOFI QUEST runs real-time platforming and Guest progression locally, while strictly gating onchain Sui features behind real credentials and Move contract IDs.
         </p>
 
+        {callbackUrl && (
+          <div className="rounded-xl bg-[#071326] border border-cyan-400/35 p-3 flex flex-col gap-1.5">
+            <div className="text-[11px] font-extrabold text-cyan-200">
+              zkLogin Authorized Redirect / Callback URL
+            </div>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 text-[11px] font-mono-num text-sky-100 bg-slate-950/80 border border-sky-400/25 rounded-lg px-2.5 py-1.5 truncate">
+                {callbackUrl}
+              </code>
+              <button
+                type="button"
+                onClick={() => void handleCopyCallback()}
+                className="shrink-0 px-2.5 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-[11px]"
+              >
+                {copied ? 'Copied!' : 'Copy'}
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-col gap-2">
           {rows.map((row) => (
             <div
@@ -776,20 +777,6 @@ export function SuiDiagnosticsModal({
               <div>
                 <div className="text-xs font-extrabold text-white">{row.label}</div>
                 <div className="text-[11px] font-mono-num text-sky-200/75 mt-0.5">{row.detail}</div>
-                {'copyValue' in row && row.copyValue && (
-                  <div className="mt-1.5 flex items-center gap-2 text-[10px] font-mono-num text-cyan-200">
-                    <span className="truncate">Callback: {row.copyValue}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(row.copyValue!).catch(() => {});
-                      }}
-                      className="shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/35 border border-sky-300/40 font-sans font-bold text-cyan-100"
-                    >
-                      Copy
-                    </button>
-                  </div>
-                )}
               </div>
             </div>
           ))}
