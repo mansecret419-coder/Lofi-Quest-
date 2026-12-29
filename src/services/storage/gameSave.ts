@@ -103,7 +103,7 @@ export function addXpAndCoins(profile: PlayerProfile, xpGain: number, coinGain: 
   };
 }
 
-function getStoryRewardRelic(levelId: string): { id: string; name: string; description: string } | null {
+export function getStoryRewardRelic(levelId: string): { id: string; name: string; description: string } | null {
   switch (levelId) {
     case 'frostpeak-3':
       return {

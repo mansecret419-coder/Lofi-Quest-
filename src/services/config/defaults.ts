@@ -21,9 +21,9 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   storyCardBadge: 'SINGLE-PLAYER • 15 LEVELS',
   storyCardDescription:
     'The Last Yeti — 3 Islands, 15 Levels & 3 Boss Encounters. Collect the Heart of Winter fragments.',
-  rescueCardBadge: 'MOONLIT RUINS',
+  rescueCardBadge: 'THE LAST CHRISTMAS GIFT',
   rescueCardDescription:
-    'Save the lost citizens across swaying bridges and earn rewards.',
+    'Find the clues in the Frozen Tundra, brave the dangerous trail, and rescue Santa.',
   announcementBanner: '',
   announcementEnabled: false,
   maintenanceNotice: '',
@@ -72,12 +72,12 @@ export const DEFAULT_EVENTS: GameEventRecord[] = [
     sortOrder: 10,
   },
   {
-    id: 'event-moonlit-rescue',
-    title: 'Moonlit Guard Rescue',
+    id: 'event-last-christmas-gift',
+    title: 'The Last Christmas Gift',
     description:
-      'Free all 3 stranded villagers in Moonlit Ruins without losing all 3 hearts to earn the Village Warden Seal.',
-    badgeText: 'ACTIVE',
-    accentColor: 'violet',
+      'Find Santa’s missing clues in the Frozen Tundra, cross the dangerous trail, and defeat the two guardians to rescue Santa.',
+    badgeText: 'SPECIAL EVENT',
+    accentColor: 'rose',
     active: true,
     sortOrder: 20,
   },

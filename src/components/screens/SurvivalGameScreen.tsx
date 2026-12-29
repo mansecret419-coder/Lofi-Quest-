@@ -38,6 +38,11 @@ import type {
 } from '../../types/survival';
 import { soundFx } from '../../utils/audio';
 import { GoldCoinIcon, HeartIcon, LofiCharacter } from '../common/LofiArtwork';
+import {
+  MissionResultReward,
+  MissionResultsScreen,
+  formatDurationMmSs,
+} from '../common/MissionResultsScreen';
 
 export interface SurvivalSyncState {
   state: 'idle' | 'syncing' | 'pending_claim' | 'synced' | 'error';
@@ -736,151 +741,166 @@ export function SurvivalGameScreen({
       )}
 
       {/* Results Overlay */}
-      {result && (
-        <div className="fixed inset-0 z-50 bg-slate-950/82 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="navy-panel rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 text-center flex flex-col gap-3">
-            <span
-              className={`inline-block mx-auto px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border ${
-                result.won
-                  ? 'bg-emerald-400/20 border-emerald-300 text-emerald-200'
-                  : 'bg-cyan-500/20 border-cyan-300 text-cyan-200'
-              }`}
-            >
-              Survival Mode &bull; {result.battlegroundName}
-            </span>
+      {result && (() => {
+        const coinAmount =
+          syncState.state === 'synced'
+            ? syncState.coinsGranted ?? result.coinsEarned
+            : syncState.state === 'pending_claim'
+            ? syncState.coinsPending ?? result.coinsEarned
+            : result.coinsEarned;
 
-            <div className="flex justify-center">
-              <LofiCharacter
-                pose={result.won ? 'celebrate' : 'hurt'}
-                scarfColor={skin.scarfColor}
-                scarfAccent={skin.scarfAccent}
-                className="w-24 h-24 drop-shadow-[0_10px_20px_rgba(4,12,26,0.75)]"
-              />
-            </div>
+        const survivalRewards: MissionResultReward[] = [];
+        if (coinAmount > 0) {
+          survivalRewards.push({
+            id: 'coins',
+            label: syncState.state === 'pending_claim' ? 'Coins (Pending)' : 'Coins',
+            value: `+${coinAmount}`,
+            kind: 'coin',
+          });
+        }
+        if (result.xpEarned > 0) {
+          survivalRewards.push({
+            id: 'xp',
+            label: 'XP',
+            value: `+${result.xpEarned}`,
+            kind: 'xp',
+          });
+        }
 
-            <h2 className="font-display font-bold text-2xl sm:text-3xl text-white text-stroke-dark">
-              {result.won ? 'WAVE 100 CONQUERED!' : `REACHED WAVE ${result.highestWave}`}
-            </h2>
-            <p className="text-xs text-sky-200/85 font-semibold">
-              {result.reason || `Cleared ${result.wavesCleared} waves in ${result.battlegroundName}.`}
-            </p>
+        return (
+          <MissionResultsScreen
+            outcome={result.won ? 'victory' : 'defeat'}
+            theme="survival"
+            missionTitle={result.battlegroundName}
+            modeLabel={`Survival Mode · Wave ${result.highestWave}`}
+            bannerTop={result.won ? 'WAVE 100' : 'MISSION'}
+            bannerBottom={result.won ? 'CONQUERED!' : 'FAILED'}
+            stars={
+              result.won
+                ? {
+                    earned: result.heartsRemaining,
+                    total: SURVIVAL_MAX_HEARTS,
+                    caption: `${result.heartsRemaining} of ${SURVIVAL_MAX_HEARTS} hearts remaining`,
+                  }
+                : undefined
+            }
+            hearts={{
+              remaining: result.heartsRemaining,
+              max: SURVIVAL_MAX_HEARTS,
+            }}
+            stats={[
+              {
+                id: 'waves',
+                label: 'Waves Cleared',
+                value: `${result.wavesCleared} / ${SURVIVAL_MAX_WAVES}`,
+                complete: result.wavesCleared >= SURVIVAL_MAX_WAVES,
+                highlight: result.won ? 'green' : 'cyan',
+                icon: 'wave',
+              },
+              {
+                id: 'score',
+                label: 'Score',
+                value: `${result.score}`,
+                highlight: 'gold',
+                icon: 'score',
+              },
+              {
+                id: 'calmed',
+                label: 'Creatures Calmed',
+                value: `${result.totalCalmed}`,
+                highlight: 'default',
+                icon: 'enemy',
+              },
+              {
+                id: 'time',
+                label: result.won ? 'Clear Time' : 'Time Survived',
+                value: formatDurationMmSs(result.durationSec),
+                highlight: 'default',
+                icon: 'time',
+              },
+            ]}
+            rewards={survivalRewards}
+            stampLabel={result.won ? 'Conquered!' : undefined}
+            failureReason={!result.won ? result.reason : undefined}
+            extraContent={
+              <div className="flex flex-col gap-1.5">
+                {syncState.state === 'pending_claim' && (
+                  <div className="rounded-xl bg-amber-500/15 border border-amber-300/60 px-2.5 py-2 text-left flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold text-amber-200 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      Sign in to save your rewards!
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundFx.click();
+                        onClaimRewards();
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[11px] shrink-0 flex items-center gap-1"
+                    >
+                      <Gift className="w-3 h-3" /> Claim
+                    </button>
+                  </div>
+                )}
 
-            <div className="grid grid-cols-2 gap-2 text-left">
-              <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-2.5">
-                <div className="text-[10px] font-bold text-sky-300 uppercase">Waves Cleared</div>
-                <div className="font-mono-num font-black text-lg text-white">
-                  {result.wavesCleared} / {SURVIVAL_MAX_WAVES}
-                </div>
+                {syncState.state === 'error' && (
+                  <div className="rounded-xl bg-rose-500/15 border border-rose-300/50 px-2.5 py-1.5 text-[11px] text-rose-100 flex items-center justify-between gap-2">
+                    <span className="text-left truncate">{syncState.message || 'Could not sync run.'}</span>
+                    <button
+                      type="button"
+                      onClick={onRetrySync}
+                      className="px-2 py-0.5 rounded-lg bg-rose-300 text-slate-950 font-black text-[10px] shrink-0"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {(syncState.state === 'synced' || syncState.state === 'pending_claim') && result.wavesCleared > 0 && (
+                  <button
+                    type="button"
+                    disabled={submittingBoard}
+                    onClick={handlePostLeaderboard}
+                    className="w-full py-1.5 px-3 rounded-xl bg-cyan-500/18 hover:bg-cyan-500/30 border border-cyan-300/50 text-cyan-100 font-extrabold text-[11px] flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  >
+                    <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    {submittingBoard ? 'Posting...' : 'Post Verified Score to Leaderboard'}
+                  </button>
+                )}
+                {boardMsg && (
+                  <div className="text-[11px] font-bold text-emerald-200 text-center">{boardMsg}</div>
+                )}
               </div>
-              <div className="rounded-xl bg-[#071326] border border-cyan-400/35 p-2.5">
-                <div className="text-[10px] font-bold text-cyan-300 uppercase">Score</div>
-                <div className="font-mono-num font-black text-lg text-cyan-200">{result.score}</div>
-              </div>
-              <div className="rounded-xl bg-[#071326] border border-amber-400/40 p-2.5">
-                <div className="text-[10px] font-bold text-amber-300 uppercase">
-                  {syncState.state === 'pending_claim' ? 'Coins (Pending)' : 'Coins'}
-                </div>
-                <div className="font-mono-num font-black text-lg text-amber-300 flex items-center gap-1">
-                  <GoldCoinIcon className="w-4 h-4" />
-                  +
-                  {syncState.state === 'synced'
-                    ? syncState.coinsGranted ?? result.coinsEarned
-                    : syncState.state === 'pending_claim'
-                    ? syncState.coinsPending ?? result.coinsEarned
-                    : result.coinsEarned}
-                </div>
-              </div>
-              <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-2.5">
-                <div className="text-[10px] font-bold text-sky-300 uppercase flex items-center gap-1">
-                  <Clock className="w-3 h-3" /> Time &bull; Calmed
-                </div>
-                <div className="font-mono-num font-black text-base text-white">
-                  {result.durationSec}s &bull; {result.totalCalmed}
-                </div>
-              </div>
-            </div>
-
-            {syncState.state === 'pending_claim' && (
-              <div className="rounded-xl bg-amber-500/15 border border-amber-300/60 px-3 py-2.5 text-left flex flex-col gap-2">
-                <div className="text-xs font-extrabold text-amber-200 flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-                  Sign in to permanently save your Survival rewards!
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundFx.click();
-                    onClaimRewards();
-                  }}
-                  className="gold-cta py-2 rounded-xl font-display font-bold text-sm text-slate-950 flex items-center justify-center gap-1.5"
-                >
-                  <Gift className="w-4 h-4" />
-                  Claim Rewards
-                </button>
-              </div>
-            )}
-
-            {syncState.state === 'error' && (
-              <div className="rounded-xl bg-rose-500/15 border border-rose-300/50 px-3 py-2 text-xs text-rose-100 flex items-center justify-between gap-2">
-                <span className="text-left">{syncState.message || 'Could not sync run.'}</span>
-                <button
-                  type="button"
-                  onClick={onRetrySync}
-                  className="px-2.5 py-1 rounded-lg bg-rose-300 text-slate-950 font-black text-[11px] shrink-0"
-                >
-                  Retry
-                </button>
-              </div>
-            )}
-
-            {(syncState.state === 'synced' || syncState.state === 'pending_claim') && result.wavesCleared > 0 && (
-              <button
-                type="button"
-                disabled={submittingBoard}
-                onClick={handlePostLeaderboard}
-                className="py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-300/55 text-cyan-100 font-extrabold text-xs flex items-center justify-center gap-1.5 disabled:opacity-60"
-              >
-                <Trophy className="w-4 h-4 text-amber-300" />
-                {submittingBoard ? 'Posting...' : 'Post Verified Score to Leaderboard'}
-              </button>
-            )}
-            {boardMsg && <div className="text-[11px] font-bold text-emerald-200">{boardMsg}</div>}
-
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  soundFx.click();
-                  onRestart();
-                }}
-                className="gold-cta py-2.5 rounded-xl font-display font-bold text-sm text-slate-950"
-              >
-                Play Again
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  soundFx.click();
-                  onChangeArena();
-                }}
-                className="py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-white font-extrabold text-sm"
-              >
-                Battlegrounds
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.click();
-                onReturnLobby();
-              }}
-              className="py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-sky-200 font-bold text-xs"
-            >
-              Return to Lobby
-            </button>
-          </div>
-        </div>
-      )}
+            }
+            scarfColor={skin.scarfColor}
+            scarfAccent={skin.scarfAccent}
+            reducedMotion={profile.settings.reducedMotion}
+            actions={[
+              {
+                id: 'lobby',
+                label: 'Return to Lobby',
+                variant: 'secondary',
+                icon: 'home',
+                onClick: onReturnLobby,
+              },
+              {
+                id: 'play-again',
+                label: 'Play Again',
+                variant: 'primary',
+                icon: 'retry',
+                onClick: onRestart,
+              },
+              {
+                id: 'battlegrounds',
+                label: 'Battlegrounds',
+                variant: 'blue',
+                icon: 'map',
+                onClick: onChangeArena,
+              },
+            ]}
+          />
+        );
+      })()}
     </div>
   );
 }

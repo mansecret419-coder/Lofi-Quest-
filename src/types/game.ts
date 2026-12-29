@@ -1,4 +1,4 @@
-export type ScreenId = 'loading' | 'login' | 'lobby' | 'modeSelect' | 'gameplay' | 'admin';
+export type ScreenId = 'loading' | 'login' | 'lobby' | 'modeSelect' | 'gameplay' | 'admin' | 'christmasEvent';
 
 export type GameMode = 'story' | 'rescue';
 

@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { useGameConfig } from '../../services/config/GameConfigContext';
 import { BasePlatformScene } from '../../game/BasePlatformScene';
-import { RescueScene } from '../../game/RescueScene';
 import { StoryScene } from '../../game/StoryScene';
 import { SceneLaunchData, TouchInputState } from '../../game/types';
 import { HudSnapshot, PlayerProfile, RunResult } from '../../types/game';
@@ -108,7 +107,7 @@ export function GameScreen({
     controlsRemainingMsRef.current = 4500;
     setShowControlsHint(true);
 
-    const SceneClass = level.mode === 'story' ? StoryScene : RescueScene;
+    const SceneClass = StoryScene;
 
     const game = new Phaser.Game({
       type: Phaser.AUTO,
@@ -150,7 +149,7 @@ export function GameScreen({
       },
     };
 
-    const sceneKey = level.mode === 'story' ? 'StoryScene' : 'RescueScene';
+    const sceneKey = 'StoryScene';
     game.events.once('ready', () => {
       const activeScene = game.scene.add(sceneKey, SceneClass, true, launchData);
       const resolved = (activeScene || game.scene.getScene(sceneKey)) as BasePlatformScene;

@@ -129,19 +129,19 @@ export function ModeSelectScreen({
               </div>
             </div>
 
-            {/* RESCUE MODE CARD */}
-            <div className="relative rounded-2xl border-[3px] border-violet-400/80 bg-gradient-to-b from-[#211b4b] to-[#0d1430] shadow-[0_16px_34px_rgba(3,10,24,0.75)] overflow-hidden flex flex-col">
-              <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-lg bg-violet-500/90 border border-violet-200/60 text-[10px] font-black tracking-wider text-white shadow">
-                {site.rescueCardBadge}
+            {/* RESCUE MODE CARD — The Last Christmas Gift */}
+            <div className="relative rounded-2xl border-[3px] border-rose-300/90 bg-gradient-to-b from-[#1e2658] to-[#0a1638] shadow-[0_16px_34px_rgba(3,10,24,0.75)] overflow-hidden flex flex-col">
+              <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-lg bg-rose-600/95 border border-amber-200/80 text-[10px] font-black tracking-wider text-amber-100 shadow">
+                THE LAST CHRISTMAS GIFT
               </div>
 
               <div className="h-24 sm:h-28 md:h-44 overflow-hidden relative">
                 <img
                   src={RESCUE_CARD_ART}
-                  alt="Purple night-time ruins and suspension bridge"
+                  alt="The Last Christmas Gift Frozen Tundra Rescue"
                   className="w-full h-full object-cover"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#19153c] via-transparent to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#131d46] via-transparent to-transparent" />
               </div>
 
               <div className="p-3 md:p-4 flex flex-col flex-1 justify-between text-center">
@@ -149,8 +149,10 @@ export function ModeSelectScreen({
                   <h2 className="font-display font-bold text-xl md:text-2xl text-white text-stroke-dark">
                     RESCUE MODE
                   </h2>
-                  <p className="text-[11px] md:text-xs text-violet-100/85 font-semibold mt-1">
-                    {site.rescueCardDescription}
+                  <p className="text-[11px] md:text-xs text-sky-100/90 font-semibold mt-1">
+                    {site.rescueCardBadge === 'MOONLIT RUINS'
+                      ? 'The Last Christmas Gift — Find the clues in the Frozen Tundra, brave the dangerous trail, and rescue Santa.'
+                      : site.rescueCardDescription}
                   </p>
                 </div>
 

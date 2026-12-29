@@ -3,12 +3,10 @@ import {
   Backpack,
   CalendarDays,
   CheckCircle2,
-  Clock,
   Gift,
   Lock,
   Palette,
   Play,
-  RotateCcw,
   Sparkles,
   Trophy,
   X,
@@ -20,9 +18,17 @@ import {
   isStoryLevelUnlocked,
 } from '../../data/levels';
 import { useGameConfig } from '../../services/config/GameConfigContext';
+import { getStoryRewardRelic } from '../../services/storage/gameSave';
 import { PlayerProfile, RunResult } from '../../types/game';
 import { LevelConfig } from '../../types/levels';
-import { GoldCoinIcon, HeartIcon, LofiCharacter } from '../common/LofiArtwork';
+import { LofiCharacter } from '../common/LofiArtwork';
+import {
+  MissionResultAction,
+  MissionResultReward,
+  MissionResultsScreen,
+  MissionResultStat,
+  formatDurationMmSs,
+} from '../common/MissionResultsScreen';
 import { soundFx } from '../../utils/audio';
 import { LofiPoseKey } from '../../utils/lofiSprites';
 
@@ -35,6 +41,7 @@ interface ResultsModalProps {
   onRetry: () => void;
   onNextLevel?: (nextLevel: LevelConfig) => void;
   onSwitchMode: () => void;
+  onReturnToModes?: () => void;
   onReturnLobby: () => void;
 }
 
@@ -44,6 +51,7 @@ export function ResultsModal({
   onRetry,
   onNextLevel,
   onSwitchMode,
+  onReturnToModes,
   onReturnLobby,
 }: ResultsModalProps) {
   const { activeCosmetics, getLevelByIdLive } = useGameConfig();
@@ -85,168 +93,217 @@ export function ResultsModal({
   const skin =
     activeCosmetics.find((c) => c.id === profile.equippedCosmeticId) || activeCosmetics[0];
 
+  const missionTitle =
+    level.mode === 'story' ? `${level.code} — ${level.title}` : result.levelName;
+  const modeLabel =
+    result.mode === 'story'
+      ? `${level.islandName} · ${level.code}`
+      : 'Rescue Mode';
+
+  const stats: MissionResultStat[] = [
+    {
+      id: 'objective',
+      label: 'Objectives',
+      value: `${result.objectiveCount} / ${result.objectiveTotal}`,
+      complete: result.objectiveTotal > 0 && result.objectiveCount >= result.objectiveTotal,
+      highlight: result.won ? 'green' : 'default',
+      icon: 'objective',
+    },
+    {
+      id: 'time',
+      label: result.won ? 'Clear Time' : 'Time Spent',
+      value: formatDurationMmSs(result.durationSec),
+      highlight: result.won ? 'gold' : 'default',
+      icon: 'time',
+    },
+  ];
+
+  const rewards: MissionResultReward[] = [];
+  if (result.coinsEarned > 0) {
+    rewards.push({
+      id: 'coins',
+      label: 'Coins',
+      value: `+${result.coinsEarned}`,
+      kind: 'coin',
+    });
+  }
+  if (result.xpEarned > 0) {
+    rewards.push({
+      id: 'xp',
+      label: 'XP',
+      value: `+${result.xpEarned}`,
+      kind: 'xp',
+    });
+  }
+  if (result.suiShardsEarned > 0) {
+    rewards.push({
+      id: 'shards',
+      label: 'Shards',
+      value: `+${result.suiShardsEarned}`,
+      kind: 'shard',
+    });
+  }
+  if (result.won) {
+    const relic = result.mode === 'story' ? getStoryRewardRelic(result.levelId) : null;
+    rewards.push({
+      id: 'relic',
+      label: relic?.name || (result.mode === 'story' ? 'Yeti Trail Crest' : 'Village Warden Seal'),
+      value: 'Unlocked',
+      kind: 'item',
+    });
+  }
+
+  const actions: MissionResultAction[] = [];
+  if (onReturnToModes) {
+    actions.push({
+      id: 'modes',
+      label: 'Return to Game Modes',
+      variant: 'secondary',
+      icon: 'home',
+      onClick: onReturnToModes,
+    });
+  } else {
+    actions.push({
+      id: 'lobby',
+      label: 'Return to Lobby',
+      variant: 'secondary',
+      icon: 'home',
+      onClick: onReturnLobby,
+    });
+  }
+
+  if (result.won && nextStoryLevel && onNextLevel) {
+    actions.push({
+      id: 'retry',
+      label: 'Play Again',
+      variant: 'blue',
+      icon: 'retry',
+      onClick: onRetry,
+    });
+    actions.push({
+      id: 'next',
+      label: `Next: ${nextStoryLevel.code}`,
+      variant: 'primary',
+      icon: 'continue',
+      onClick: () => onNextLevel(nextStoryLevel),
+    });
+  } else {
+    actions.push({
+      id: 'retry',
+      label: result.won ? 'Play Again' : 'Retry Level',
+      variant: 'primary',
+      icon: 'retry',
+      onClick: onRetry,
+    });
+    if (!result.won) {
+      actions.push({
+        id: 'lobby',
+        label: 'Return to Lobby',
+        variant: 'blue',
+        icon: 'home',
+        onClick: onReturnLobby,
+      });
+    }
+  }
+
+  const secondaryLinks = result.won
+    ? [
+        {
+          id: 'switch-mode',
+          label: result.mode === 'story' ? 'Try Rescue Mode' : 'Try Story Mode',
+          onClick: onSwitchMode,
+        },
+        ...(onReturnToModes
+          ? [
+              {
+                id: 'lobby-link',
+                label: 'Return to Lobby',
+                onClick: onReturnLobby,
+              },
+            ]
+          : []),
+      ]
+    : [
+        {
+          id: 'switch-mode',
+          label: result.mode === 'story' ? 'Try Rescue Mode' : 'Try Story Mode',
+          onClick: onSwitchMode,
+        },
+      ];
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="navy-panel rounded-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 text-center flex flex-col gap-3.5">
-        <div>
-          <span
-            className={`inline-block px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border ${
-              result.won
-                ? 'bg-emerald-400/20 border-emerald-300 text-emerald-200'
-                : 'bg-rose-500/20 border-rose-300 text-rose-200'
-            }`}
-          >
-            {result.mode === 'story'
-              ? `${level.islandName} • ${level.code}`
-              : 'Rescue Mode'}{' '}
-            &bull; {result.won ? 'Victory' : 'Defeated'}
-          </span>
-          <div className="flex justify-center mt-2">
-            <LofiCharacter
-              pose={result.won ? 'celebrate' : 'hurt'}
-              scarfColor={skin.scarfColor}
-              scarfAccent={skin.scarfAccent}
-              className="w-24 h-24 drop-shadow-[0_10px_20px_rgba(4,12,26,0.75)]"
-            />
-          </div>
-          <h2 className="font-display font-bold text-2xl sm:text-3xl text-white text-stroke-dark mt-1">
-            {result.won
-              ? result.levelId === 'frostfall-5'
-                ? 'HEART OF WINTER RESTORED!'
-                : 'QUEST COMPLETE!'
-              : 'TRY AGAIN, EXPLORER!'}
-          </h2>
-          <p className="text-xs text-sky-200/85 font-semibold mt-1">
-            {result.won
-              ? `Cleared ${level.mode === 'story' ? `${level.code} — ${level.title}` : result.levelName}`
-              : result.reason || 'Lofi ran out of hearts in the frozen ruins.'}
-          </p>
-        </div>
-
-        {/* Story Mode Ending / Closing Cinematic */}
-        {result.won && result.mode === 'story' && (
-          <div className="rounded-xl bg-[#071326] border border-cyan-400/45 p-3.5 text-left flex flex-col gap-1.5">
-            <div className="text-[10px] font-black uppercase tracking-wider text-cyan-300">
-              {level.id === 'frostfall-5' ? 'Closing Cinematic' : 'Story Ending'}
-            </div>
-            <p className="text-xs text-sky-100 leading-relaxed font-semibold">
-              {level.endingText}
-              {level.endingQuote && (
-                <span className="block mt-1 italic text-amber-200">
-                  &ldquo;{level.endingQuote}&rdquo;
-                </span>
-              )}
-            </p>
-            {level.closingLine && (
-              <div className="mt-1 pt-2 border-t border-cyan-400/25 font-display font-bold text-sm text-amber-300">
-                &ldquo;{level.closingLine}&rdquo;
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-2.5 text-left">
-          <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3">
-            <div className="text-[10px] font-bold text-sky-300 uppercase">Objective</div>
-            <div className="font-mono-num font-black text-lg text-white">
-              {result.objectiveCount} / {result.objectiveTotal}
-            </div>
-          </div>
-          <div className="rounded-xl bg-[#071326] border border-amber-400/40 p-3">
-            <div className="text-[10px] font-bold text-amber-300 uppercase">Coins Earned</div>
-            <div className="font-mono-num font-black text-lg text-amber-300 flex items-center gap-1.5">
-              <GoldCoinIcon className="w-4 h-4" />+{result.coinsEarned}
-            </div>
-          </div>
-          <div className="rounded-xl bg-[#071326] border border-cyan-400/35 p-3">
-            <div className="text-[10px] font-bold text-cyan-300 uppercase">XP Gained</div>
-            <div className="font-mono-num font-black text-lg text-cyan-200">+{result.xpEarned} XP</div>
-          </div>
-          <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3">
-            <div className="text-[10px] font-bold text-sky-300 uppercase flex items-center gap-1">
-              <Clock className="w-3 h-3" /> Clear Time
-            </div>
-            <div className="font-mono-num font-black text-lg text-white flex items-center justify-between">
-              <span>{result.durationSec}s</span>
-              <span className="flex items-center gap-0.5">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <HeartIcon key={i} filled={i < result.heartsRemaining} className="w-3.5 h-3.5" />
-                ))}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {result.won && (
-          <div className="flex flex-col gap-1.5">
-            <button
-              type="button"
-              disabled={submitting || Boolean(submittedMsg)}
-              onClick={handleSubmitLeaderboard}
-              className="w-full py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 disabled:opacity-60 border border-cyan-300/60 text-xs font-extrabold text-cyan-200 flex items-center justify-center gap-1.5"
-            >
-              <Trophy className="w-3.5 h-3.5 text-amber-300" />
-              {submittedMsg || (submitting ? 'Submitting Score...' : 'Post Score to Offchain Leaderboard')}
-            </button>
-          </div>
-        )}
-
-        <div className="flex flex-col gap-2">
-          {result.won && nextStoryLevel && onNextLevel && (
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.click();
-                onNextLevel(nextStoryLevel);
-              }}
-              className="gold-cta py-2.5 rounded-xl font-display font-bold text-base text-slate-950 flex items-center justify-center gap-2"
-            >
-              <Play className="w-4 h-4 fill-current" />
-              Next Level: {nextStoryLevel.code} &mdash; {nextStoryLevel.title}
-            </button>
-          )}
-
+    <MissionResultsScreen
+      outcome={result.won ? 'victory' : 'defeat'}
+      theme={result.mode === 'story' ? 'story' : 'christmas'}
+      missionTitle={missionTitle}
+      modeLabel={modeLabel}
+      bannerTop={
+        result.won && result.levelId === 'frostfall-5'
+          ? 'HEART OF WINTER'
+          : 'MISSION'
+      }
+      bannerBottom={
+        result.won
+          ? result.levelId === 'frostfall-5'
+            ? 'RESTORED!'
+            : 'COMPLETE!'
+          : 'FAILED'
+      }
+      stars={
+        result.won
+          ? {
+              earned: result.heartsRemaining,
+              total: 3,
+              caption: `${result.heartsRemaining} of 3 hearts remaining`,
+            }
+          : undefined
+      }
+      hearts={{
+        remaining: result.heartsRemaining,
+        max: 3,
+      }}
+      stats={stats}
+      rewards={rewards}
+      stampLabel={
+        result.won
+          ? result.heartsRemaining >= 3
+            ? 'Flawless!'
+            : 'Cleared!'
+          : undefined
+      }
+      failureReason={!result.won ? result.reason : undefined}
+      note={
+        result.won && result.mode === 'story' && level.endingText
+          ? {
+              title: level.id === 'frostfall-5' ? 'Closing Cinematic' : 'Story Ending',
+              body: level.endingText,
+              quote: level.endingQuote,
+              closingLine: level.closingLine,
+              tone: 'cyan',
+            }
+          : undefined
+      }
+      extraContent={
+        result.won ? (
           <button
             type="button"
-            onClick={() => {
-              soundFx.click();
-              onRetry();
-            }}
-            className={`${
-              result.won && nextStoryLevel && onNextLevel
-                ? 'py-2 rounded-xl bg-sky-600/35 hover:bg-sky-600/50 border border-sky-300/50 text-xs font-extrabold text-white'
-                : 'gold-cta py-2.5 rounded-xl font-display font-bold text-base text-slate-950'
-            } flex items-center justify-center gap-2`}
+            disabled={submitting || Boolean(submittedMsg)}
+            onClick={handleSubmitLeaderboard}
+            className="w-full py-1.5 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/28 disabled:opacity-70 border border-cyan-300/45 text-[11px] font-extrabold text-cyan-200 flex items-center justify-center gap-1.5 transition-colors"
           >
-            <RotateCcw className="w-4 h-4" />
-            {result.won ? 'Play Again' : 'Retry Level'}
+            <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="truncate">
+              {submittedMsg || (submitting ? 'Submitting Score...' : 'Post Score to Offchain Leaderboard')}
+            </span>
           </button>
-
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.click();
-                onSwitchMode();
-              }}
-              className="py-2 rounded-xl bg-sky-600/35 hover:bg-sky-600/50 border border-sky-300/50 text-xs font-extrabold text-white"
-            >
-              {result.mode === 'story' ? 'Try Rescue Mode' : 'Try Story Mode'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.click();
-                onReturnLobby();
-              }}
-              className="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-sky-400/35 text-xs font-extrabold text-sky-100"
-            >
-              Return to Lobby
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+        ) : undefined
+      }
+      scarfColor={skin.scarfColor}
+      scarfAccent={skin.scarfAccent}
+      reducedMotion={profile.settings.reducedMotion}
+      actions={actions}
+      secondaryLinks={secondaryLinks}
+    />
   );
 }
 
@@ -256,11 +313,17 @@ export function ResultsModal({
 interface IslandSelectModalProps {
   profile: PlayerProfile;
   onPlayLevel: (level: LevelConfig) => void;
+  onOpenRescueEvent?: () => void;
   onClose: () => void;
 }
 
-export function IslandSelectModal({ profile, onPlayLevel, onClose }: IslandSelectModalProps) {
-  const { site, storyIslands, rescueIslands } = useGameConfig();
+export function IslandSelectModal({
+  profile,
+  onPlayLevel,
+  onOpenRescueEvent,
+  onClose,
+}: IslandSelectModalProps) {
+  const { site, storyIslands } = useGameConfig();
   const [viewMode, setViewMode] = useState<'story' | 'rescue'>('story');
   const [showOverview, setShowOverview] = useState(false);
   const totalStoryLevels = storyIslands.reduce((acc, isl) => acc + isl.levels.length, 0);
@@ -442,52 +505,32 @@ export function IslandSelectModal({ profile, onPlayLevel, onClose }: IslandSelec
           </div>
         ) : (
           <div className="p-5 overflow-y-auto flex flex-col gap-4">
-            <div className="rounded-xl bg-[#071326] border border-violet-400/35 p-3 text-xs text-violet-100/85">
+            <div className="rounded-xl bg-[#071326] border border-rose-400/35 p-3 text-xs text-sky-100/85">
               Rescue Mode is kept separate from the single-player Story Campaign.
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {rescueIslands.map((island) => (
-                <div
-                  key={island.id}
-                  className="rounded-2xl bg-[#071326] border border-violet-400/40 p-4 flex flex-col gap-3"
-                >
-                  <div>
-                    <h3 className="font-display font-bold text-lg text-violet-200">{island.name}</h3>
-                    <p className="text-[11px] text-sky-200/70">{island.subtitle}</p>
-                  </div>
-                  {island.levels.map((lvl) => {
-                    const completed = profile.completedLevelIds.includes(lvl.id);
-                    return (
-                      <div
-                        key={lvl.id}
-                        className="rounded-xl p-3 border bg-[#19153c] border-violet-400/55 flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-extrabold text-white">{lvl.title}</div>
-                          <div className="text-[10px] text-violet-200/80 mt-0.5">
-                            {lvl.objectiveTitle}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            soundFx.click();
-                            onPlayLevel(lvl);
-                          }}
-                          className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] flex items-center gap-1"
-                        >
-                          {completed ? (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
-                          ) : (
-                            <Play className="w-3 h-3 fill-current" />
-                          )}
-                          {completed ? 'REPLAY' : 'PLAY'}
-                        </button>
-                      </div>
-                    );
-                  })}
+            <div className="rounded-2xl bg-[#0e1c42] border-2 border-rose-300/70 p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div>
+                <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                  Special Event &bull; 3 Scenes &bull; Frozen Tundra
                 </div>
-              ))}
+                <h3 className="font-display font-bold text-xl text-white mt-0.5">
+                  The Last Christmas Gift
+                </h3>
+                <p className="text-xs text-sky-100/85 mt-1 max-w-xl">
+                  Find the clues in Scene 1, brave the dangerous trail in Scene 2, and defeat the two guardian beasts to rescue Santa in Scene 3.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.click();
+                  onOpenRescueEvent?.();
+                }}
+                className="gold-cta shrink-0 px-5 py-2.5 rounded-xl text-slate-950 font-display font-bold text-sm flex items-center gap-1.5"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                OPEN EVENT
+              </button>
             </div>
           </div>
         )}
@@ -706,12 +749,14 @@ export function RewardsEventsModal({
           </div>
         ) : (
           <div className="flex flex-col gap-2.5">
-            {activeEvents.length === 0 ? (
+            {activeEvents.filter((e) => e.id !== 'event-moonlit-rescue').length === 0 ? (
               <div className="rounded-xl bg-[#071326] border border-sky-400/30 p-4 text-center text-xs text-sky-200/75">
                 No active events right now. Check back soon!
               </div>
             ) : (
-              activeEvents.map((evt) => {
+              activeEvents
+                .filter((e) => e.id !== 'event-moonlit-rescue')
+                .map((evt) => {
                 const borderClass =
                   evt.accentColor === 'violet'
                     ? 'border-violet-400/40'

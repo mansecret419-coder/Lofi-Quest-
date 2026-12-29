@@ -16,6 +16,7 @@ import {
   SuiDiagnosticsModal,
 } from './components/modals/SuiAndSystemModals';
 import { AdminScreen } from './components/screens/AdminScreen';
+import { ChristmasEventScreen } from './components/screens/ChristmasEventScreen';
 import { GameScreen } from './components/screens/GameScreen';
 import { LoadingScreen } from './components/screens/LoadingScreen';
 import { LobbyScreen } from './components/screens/LobbyScreen';
@@ -25,7 +26,6 @@ import {
   getLevelById,
   getNextUncompletedStoryLevel,
   isStoryLevelUnlocked,
-  RESCUE_PRIMARY_LEVEL,
   STORY_PRIMARY_LEVEL,
 } from './data/levels';
 import { GameConfigProvider, useGameConfig } from './services/config/GameConfigContext';
@@ -61,7 +61,7 @@ type ActiveModal =
 function LofiQuestShell() {
   const walletConn = useWalletConnection();
   const kit = useDAppKit();
-  const { site, activeCosmetics, storyIslands, rescueIslands } = useGameConfig();
+  const { site, activeCosmetics, storyIslands } = useGameConfig();
 
   const [screen, setScreen] = useState<ScreenId>(() => {
     if (typeof window === 'undefined') return 'loading';
@@ -190,14 +190,16 @@ function LofiQuestShell() {
   };
 
   const handleStartMode = (mode: GameMode) => {
+    if (mode === 'rescue') {
+      setLastResult(null);
+      setScreen('christmasEvent');
+      return;
+    }
     const liveStoryLevels = storyIslands.flatMap((i) => i.levels);
-    const liveRescueLevels = rescueIslands.flatMap((i) => i.levels);
     const target =
-      mode === 'story'
-        ? liveStoryLevels.find((l) => !profile.completedLevelIds.includes(l.id)) ||
-          liveStoryLevels[0] ||
-          getNextUncompletedStoryLevel(profile.completedLevelIds)
-        : liveRescueLevels[0] || RESCUE_PRIMARY_LEVEL;
+      liveStoryLevels.find((l) => !profile.completedLevelIds.includes(l.id)) ||
+      liveStoryLevels[0] ||
+      getNextUncompletedStoryLevel(profile.completedLevelIds);
     setActiveLevel(resolvePlayableLevel(target));
     setLastResult(null);
     setRunAttemptKey((k) => k + 1);
@@ -344,6 +346,13 @@ function LofiQuestShell() {
         />
       )}
 
+      {screen === 'christmasEvent' && (
+        <ChristmasEventScreen
+          profile={profile}
+          onExit={() => setScreen('modeSelect')}
+        />
+      )}
+
       {screen === 'gameplay' && (
         <GameScreen
           profile={profile}
@@ -376,11 +385,16 @@ function LofiQuestShell() {
           }}
           onNextLevel={(nextLevel) => handlePlayLevel(nextLevel)}
           onSwitchMode={() => {
-            const nextLevel =
-              lastResult.mode === 'story'
-                ? RESCUE_PRIMARY_LEVEL
-                : getNextUncompletedStoryLevel(profile.completedLevelIds);
-            handlePlayLevel(nextLevel);
+            if (lastResult.mode === 'story') {
+              setLastResult(null);
+              setScreen('christmasEvent');
+              return;
+            }
+            handlePlayLevel(getNextUncompletedStoryLevel(profile.completedLevelIds));
+          }}
+          onReturnToModes={() => {
+            setLastResult(null);
+            setScreen('modeSelect');
           }}
           onReturnLobby={() => {
             setLastResult(null);
@@ -394,6 +408,10 @@ function LofiQuestShell() {
         <IslandSelectModal
           profile={profile}
           onPlayLevel={handlePlayLevel}
+          onOpenRescueEvent={() => {
+            setActiveModal(null);
+            setScreen('christmasEvent');
+          }}
           onClose={() => setActiveModal(null)}
         />
       )}
