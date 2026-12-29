@@ -199,6 +199,7 @@ export function GameScreen({
       <div ref={hostRef} className="w-full h-full" />
 
       {/* TOP GAMEPLAY HUD */}
+      {!hasResult && (
       <div className="absolute inset-x-0 top-0 z-20 flex items-start justify-between px-3 md:px-5 pt-2.5 pointer-events-none">
         {/* Top-Left Avatar + Level + 3 Red Hearts */}
         <div className="flex flex-col gap-1.5 pointer-events-auto">
@@ -339,9 +340,10 @@ export function GameScreen({
           </button>
         </div>
       </div>
+      )}
 
       {/* Bottom Controls Overlay */}
-      {showTouchButtons && (
+      {!hasResult && showTouchButtons && (
         <div className="absolute inset-x-0 bottom-3 z-20 flex items-end justify-between px-4 md:px-6 pointer-events-none">
           {/* Bottom-Left Directional Buttons */}
           <div className="flex items-center gap-3 pointer-events-auto">
@@ -455,7 +457,7 @@ export function GameScreen({
       )}
 
       {/* Story Level Introduction Briefing */}
-      {introOpen && level.mode === 'story' && (
+      {!hasResult && introOpen && level.mode === 'story' && (
         <div className="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="navy-panel rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 flex flex-col gap-3.5">
             <div>
@@ -510,7 +512,7 @@ export function GameScreen({
       )}
 
       {/* Pause Modal Overlay */}
-      {paused && !introOpen && (
+      {!hasResult && paused && !introOpen && (
         <div className="fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="navy-panel rounded-2xl max-w-sm w-full max-h-[90vh] overflow-y-auto p-6 flex flex-col gap-3 text-center">
             <h2 className="font-display font-bold text-3xl text-white text-stroke-dark">

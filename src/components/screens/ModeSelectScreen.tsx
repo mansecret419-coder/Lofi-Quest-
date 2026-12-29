@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, Gift, Map, ShoppingBag, Trophy } from 'lucide-react';
+import { ArrowLeft, Gift, ShoppingBag, Trophy } from 'lucide-react';
 import { GameMode, PlayerProfile } from '../../types/game';
 import { useGameConfig } from '../../services/config/GameConfigContext';
 import { LofiCharacter } from '../common/LofiArtwork';
@@ -92,7 +92,13 @@ export function ModeSelectScreen({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-6 w-full">
             {/* STORY MODE CARD */}
-            <div className="relative rounded-2xl border-[3px] border-amber-300 bg-gradient-to-b from-[#133568] to-[#0a1d3d] shadow-[0_16px_34px_rgba(3,10,24,0.75)] overflow-hidden flex flex-col">
+            <div
+              onClick={() => {
+                soundFx.click();
+                onOpenIslandSelect();
+              }}
+              className="relative cursor-pointer rounded-2xl border-[3px] border-amber-300 bg-gradient-to-b from-[#133568] to-[#0a1d3d] shadow-[0_16px_34px_rgba(3,10,24,0.75)] overflow-hidden flex flex-col transition-transform hover:scale-[1.01]"
+            >
               <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-0.5 rounded-lg bg-amber-400 border-2 border-[#0b1c36] text-[10px] font-black tracking-wider text-[#0b1c36] shadow">
                 {site.storyCardBadge}
               </div>
@@ -118,9 +124,10 @@ export function ModeSelectScreen({
 
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation();
                     soundFx.click();
-                    onSelectMode('story');
+                    onOpenIslandSelect();
                   }}
                   className="gold-cta mt-3 md:mt-4 w-full py-2 md:py-2.5 rounded-xl font-display font-bold text-sm md:text-base text-[#131d33] tracking-wide"
                 >
@@ -187,17 +194,6 @@ export function ModeSelectScreen({
         </button>
 
         <div className="flex items-center gap-2 flex-wrap justify-end">
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.click();
-              onOpenIslandSelect();
-            }}
-            className="px-3.5 py-2 rounded-xl bg-[#0b1d3a]/90 border-2 border-sky-400/50 hover:border-cyan-300 text-white font-extrabold text-xs flex items-center gap-1.5"
-          >
-            <Map className="w-4 h-4 text-cyan-300" />
-            ISLAND SELECT
-          </button>
           <button
             type="button"
             onClick={() => {

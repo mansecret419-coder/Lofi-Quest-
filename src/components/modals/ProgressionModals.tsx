@@ -8,7 +8,6 @@ import {
   Palette,
   Play,
   Sparkles,
-  Trophy,
   X,
 } from 'lucide-react';
 import {
@@ -50,68 +49,31 @@ export function ResultsModal({
   profile,
   onRetry,
   onNextLevel,
-  onSwitchMode,
   onReturnToModes,
   onReturnLobby,
 }: ResultsModalProps) {
   const { activeCosmetics, getLevelByIdLive } = useGameConfig();
-  const [submitting, setSubmitting] = useState(false);
-  const [submittedMsg, setSubmittedMsg] = useState<string | null>(null);
   const level = getLevelByIdLive(result.levelId);
   const nextStoryLevel = result.mode === 'story' ? getNextStoryLevel(result.levelId) : null;
-
-  const handleSubmitLeaderboard = async () => {
-    soundFx.click();
-    setSubmitting(true);
-    try {
-      const res = await fetch('/api/leaderboard', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          playerName: profile.name,
-          mode: result.mode,
-          levelId: result.levelId,
-          coins: result.coinsEarned,
-          durationSec: result.durationSec,
-          objectiveCount: result.objectiveCount,
-          authType: profile.authProvider,
-        }),
-      });
-      const json = (await res.json()) as { entry?: { score: number }; error?: string };
-      if (res.ok && json.entry) {
-        setSubmittedMsg(`Submitted! Offchain Score: ${json.entry.score}`);
-      } else {
-        setSubmittedMsg(json.error || 'Could not submit score.');
-      }
-    } catch {
-      setSubmittedMsg('Leaderboard server unreachable.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const skin =
     activeCosmetics.find((c) => c.id === profile.equippedCosmeticId) || activeCosmetics[0];
 
   const missionTitle =
     level.mode === 'story' ? `${level.code} — ${level.title}` : result.levelName;
-  const modeLabel =
-    result.mode === 'story'
-      ? `${level.islandName} · ${level.code}`
-      : 'Rescue Mode';
 
   const stats: MissionResultStat[] = [
     {
       id: 'objective',
-      label: 'Objectives',
+      label: 'Objectives Found',
       value: `${result.objectiveCount} / ${result.objectiveTotal}`,
       complete: result.objectiveTotal > 0 && result.objectiveCount >= result.objectiveTotal,
       highlight: result.won ? 'green' : 'default',
-      icon: 'objective',
+      icon: 'clue',
     },
     {
       id: 'time',
-      label: result.won ? 'Clear Time' : 'Time Spent',
+      label: result.won ? 'Time' : 'Time Spent',
       value: formatDurationMmSs(result.durationSec),
       highlight: result.won ? 'gold' : 'default',
       icon: 'time',
@@ -145,12 +107,14 @@ export function ResultsModal({
   }
   if (result.won) {
     const relic = result.mode === 'story' ? getStoryRewardRelic(result.levelId) : null;
-    rewards.push({
-      id: 'relic',
-      label: relic?.name || (result.mode === 'story' ? 'Yeti Trail Crest' : 'Village Warden Seal'),
-      value: 'Unlocked',
-      kind: 'item',
-    });
+    if (relic) {
+      rewards.push({
+        id: 'relic',
+        label: relic.name,
+        value: 'Unlocked',
+        kind: 'item',
+      });
+    }
   }
 
   const actions: MissionResultAction[] = [];
@@ -172,71 +136,37 @@ export function ResultsModal({
     });
   }
 
+  actions.push({
+    id: 'retry',
+    label: result.won ? 'Play Again' : 'Retry Level',
+    variant: 'primary',
+    icon: 'retry',
+    onClick: onRetry,
+  });
+
   if (result.won && nextStoryLevel && onNextLevel) {
-    actions.push({
-      id: 'retry',
-      label: 'Play Again',
-      variant: 'blue',
-      icon: 'retry',
-      onClick: onRetry,
-    });
     actions.push({
       id: 'next',
       label: `Next: ${nextStoryLevel.code}`,
-      variant: 'primary',
+      variant: 'blue',
       icon: 'continue',
       onClick: () => onNextLevel(nextStoryLevel),
     });
   } else {
     actions.push({
-      id: 'retry',
-      label: result.won ? 'Play Again' : 'Retry Level',
-      variant: 'primary',
-      icon: 'retry',
-      onClick: onRetry,
+      id: 'continue',
+      label: result.won ? 'Continue' : 'Return to Lobby',
+      variant: 'blue',
+      icon: result.won ? 'continue' : 'home',
+      onClick: result.won ? (onReturnToModes || onReturnLobby) : onReturnLobby,
     });
-    if (!result.won) {
-      actions.push({
-        id: 'lobby',
-        label: 'Return to Lobby',
-        variant: 'blue',
-        icon: 'home',
-        onClick: onReturnLobby,
-      });
-    }
   }
-
-  const secondaryLinks = result.won
-    ? [
-        {
-          id: 'switch-mode',
-          label: result.mode === 'story' ? 'Try Rescue Mode' : 'Try Story Mode',
-          onClick: onSwitchMode,
-        },
-        ...(onReturnToModes
-          ? [
-              {
-                id: 'lobby-link',
-                label: 'Return to Lobby',
-                onClick: onReturnLobby,
-              },
-            ]
-          : []),
-      ]
-    : [
-        {
-          id: 'switch-mode',
-          label: result.mode === 'story' ? 'Try Rescue Mode' : 'Try Story Mode',
-          onClick: onSwitchMode,
-        },
-      ];
 
   return (
     <MissionResultsScreen
       outcome={result.won ? 'victory' : 'defeat'}
       theme={result.mode === 'story' ? 'story' : 'christmas'}
       missionTitle={missionTitle}
-      modeLabel={modeLabel}
       bannerTop={
         result.won && result.levelId === 'frostfall-5'
           ? 'HEART OF WINTER'
@@ -258,51 +188,14 @@ export function ResultsModal({
             }
           : undefined
       }
-      hearts={{
-        remaining: result.heartsRemaining,
-        max: 3,
-      }}
       stats={stats}
       rewards={rewards}
-      stampLabel={
-        result.won
-          ? result.heartsRemaining >= 3
-            ? 'Flawless!'
-            : 'Cleared!'
-          : undefined
-      }
+      stampLabel={result.won ? 'Great Job!' : undefined}
       failureReason={!result.won ? result.reason : undefined}
-      note={
-        result.won && result.mode === 'story' && level.endingText
-          ? {
-              title: level.id === 'frostfall-5' ? 'Closing Cinematic' : 'Story Ending',
-              body: level.endingText,
-              quote: level.endingQuote,
-              closingLine: level.closingLine,
-              tone: 'cyan',
-            }
-          : undefined
-      }
-      extraContent={
-        result.won ? (
-          <button
-            type="button"
-            disabled={submitting || Boolean(submittedMsg)}
-            onClick={handleSubmitLeaderboard}
-            className="w-full py-1.5 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/28 disabled:opacity-70 border border-cyan-300/45 text-[11px] font-extrabold text-cyan-200 flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span className="truncate">
-              {submittedMsg || (submitting ? 'Submitting Score...' : 'Post Score to Offchain Leaderboard')}
-            </span>
-          </button>
-        ) : undefined
-      }
       scarfColor={skin.scarfColor}
       scarfAccent={skin.scarfAccent}
       reducedMotion={profile.settings.reducedMotion}
       actions={actions}
-      secondaryLinks={secondaryLinks}
     />
   );
 }

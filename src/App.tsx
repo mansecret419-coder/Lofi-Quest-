@@ -22,6 +22,7 @@ import { LoadingScreen } from './components/screens/LoadingScreen';
 import { LobbyScreen } from './components/screens/LobbyScreen';
 import { LoginScreen } from './components/screens/LoginScreen';
 import { ModeSelectScreen } from './components/screens/ModeSelectScreen';
+import { WorldMapScreen } from './components/screens/WorldMapScreen';
 import {
   getLevelById,
   getNextUncompletedStoryLevel,
@@ -195,15 +196,8 @@ function LofiQuestShell() {
       setScreen('christmasEvent');
       return;
     }
-    const liveStoryLevels = storyIslands.flatMap((i) => i.levels);
-    const target =
-      liveStoryLevels.find((l) => !profile.completedLevelIds.includes(l.id)) ||
-      liveStoryLevels[0] ||
-      getNextUncompletedStoryLevel(profile.completedLevelIds);
-    setActiveLevel(resolvePlayableLevel(target));
     setLastResult(null);
-    setRunAttemptKey((k) => k + 1);
-    setScreen('gameplay');
+    setScreen('worldMap');
   };
 
   const handlePlayLevel = (level: LevelConfig) => {
@@ -337,7 +331,22 @@ function LofiQuestShell() {
           onRename={handleRename}
           onSelectMode={handleStartMode}
           onBackToLobby={() => setScreen('lobby')}
-          onOpenIslandSelect={() => setActiveModal('islandSelect')}
+          onOpenIslandSelect={() => setScreen('worldMap')}
+          onOpenLeaderboard={() => setActiveModal('leaderboard')}
+          onOpenRewards={() => setActiveModal('rewards')}
+          onOpenMarketplace={() => setActiveModal('marketplace')}
+          onOpenSettings={() => setActiveModal('settings')}
+          onOpenAccountUpgrade={() => setActiveModal('accountLink')}
+        />
+      )}
+
+      {screen === 'worldMap' && (
+        <WorldMapScreen
+          profile={profile}
+          liveSuiBalance={liveSuiBalance}
+          onRename={handleRename}
+          onPlayLevel={handlePlayLevel}
+          onBack={() => setScreen('modeSelect')}
           onOpenLeaderboard={() => setActiveModal('leaderboard')}
           onOpenRewards={() => setActiveModal('rewards')}
           onOpenMarketplace={() => setActiveModal('marketplace')}
