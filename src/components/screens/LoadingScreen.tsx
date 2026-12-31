@@ -35,9 +35,17 @@ export function LoadingScreen({ onComplete }: LoadingScreenProps) {
 
     const preloadImage = (src: string) =>
       new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(imgTimer);
+          resolve();
+        };
+        const imgTimer = window.setTimeout(done, 3000);
         const img = new Image();
-        img.onload = () => resolve();
-        img.onerror = () => resolve(); // Non-fatal so offline/slow CDN doesn't brick entry
+        img.onload = done;
+        img.onerror = done; // Non-fatal so offline/slow CDN doesn't brick entry
         img.src = src;
       });
 
@@ -46,7 +54,7 @@ export function LoadingScreen({ onComplete }: LoadingScreenProps) {
         if (!cancelled) {
           setErrorMsg('Asset warmup took longer than expected. You can retry or enter directly.');
         }
-      }, 8000);
+      }, 6500);
 
       const assets = [
         STORY_BG,
@@ -58,32 +66,44 @@ export function LoadingScreen({ onComplete }: LoadingScreenProps) {
         '/assets/lofi/avatar.png',
         '/assets/lofi/idle-0.png',
       ];
-      for (let idx = 0; idx < assets.length; idx++) {
-        await preloadImage(assets[idx]);
-        if (cancelled) return;
-        setProgress(25 + Math.round(((idx + 1) / assets.length) * 45));
-      }
 
+      let completed = 0;
+      await Promise.all(
+        assets.map((src) =>
+          preloadImage(src).then(() => {
+            completed += 1;
+            if (!cancelled) {
+              setProgress(20 + Math.round((completed / assets.length) * 58));
+            }
+          })
+        )
+      );
+
+      // Optional server status warm-up with strict timeout so static Vercel deploys never hang
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const fetchTimer = window.setTimeout(() => controller?.abort(), 2200);
       try {
-        await fetch('/api/config-status');
+        await fetch('/api/config-status', controller ? { signal: controller.signal } : undefined);
       } catch {
         // Server status optional if running standalone static preview
+      } finally {
+        window.clearTimeout(fetchTimer);
       }
 
       if (cancelled) return;
       window.clearTimeout(timeoutId);
-      setProgress(88);
+      setProgress(90);
 
       window.setTimeout(() => {
         if (cancelled) return;
         setProgress(100);
         window.setTimeout(() => {
           if (!cancelled) onComplete();
-        }, 260);
-      }, 280);
+        }, 200);
+      }, 180);
     };
 
-    runWarmup();
+    void runWarmup();
 
     return () => {
       cancelled = true;

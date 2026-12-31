@@ -1,8 +1,21 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  User,
+} from 'firebase/auth';
 import { RESCUE_ISLANDS, STORY_ISLANDS } from '../../data/levels';
 import { IslandConfig } from '../../types/levels';
-import { auth, googleProvider, testConnection } from '../firebase/config';
+import {
+  auth,
+  googleProvider,
+  isIosSafariOrStandalone,
+  isSameOriginAuthDomain,
+  testConnection,
+} from '../firebase/config';
 import { checkIsAdminEmail, fetchPublicGameSnapshot, RemoteGameSnapshot } from './adminApi';
 import {
   DEFAULT_COMMUNITY_LINKS,
@@ -44,6 +57,18 @@ interface GameConfigContextValue {
   officialLeaderboard: AdminLeaderboardRecord[];
   hiddenScores: HiddenScoreRecord[];
   hiddenScoreIdSet: Set<string>;
+  signInGooglePopup: () => Promise<{
+    ok: boolean;
+    user?: User;
+    redirected?: boolean;
+    canRetryRedirect?: boolean;
+    error?: string;
+  }>;
+  signInGoogleRedirect: () => Promise<{ ok: boolean; error?: string }>;
+  redirectAuthUser: User | null;
+  redirectAuthError: string | null;
+  clearRedirectAuthState: () => void;
+  signOutUser: () => Promise<void>;
   signInAdmin: () => Promise<{ ok: boolean; error?: string }>;
   signOutAdmin: () => Promise<void>;
   refreshConfig: (forceIncludeDisabled?: boolean) => Promise<void>;
@@ -70,6 +95,13 @@ export function GameConfigProvider({ children }: { children: React.ReactNode }) 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminChecking, setAdminChecking] = useState(false);
+  const [redirectAuthUser, setRedirectAuthUser] = useState<User | null>(null);
+  const [redirectAuthError, setRedirectAuthError] = useState<string | null>(null);
+
+  const clearRedirectAuthState = useCallback(() => {
+    setRedirectAuthUser(null);
+    setRedirectAuthError(null);
+  }, []);
 
   const refreshConfig = useCallback(
     async (forceIncludeDisabled?: boolean) => {
@@ -118,33 +150,126 @@ export function GameConfigProvider({ children }: { children: React.ReactNode }) 
     return unsub;
   }, []);
 
-  const signInAdmin = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+  // Complete any pending Google redirect sign-in (used on iOS Safari / fallback flow)
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth)
+      .then((res) => {
+        if (!active || !res?.user) return;
+        if (!res.user.emailVerified) {
+          setRedirectAuthError('Please use a verified Google email account to sign in.');
+          return;
+        }
+        setRedirectAuthUser(res.user);
+      })
+      .catch((err) => {
+        if (!active) return;
+        const raw = err instanceof Error ? err.message : 'Google redirect sign-in failed.';
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        if (raw.includes('unauthorized-domain')) {
+          setRedirectAuthError(
+            `Domain "${host}" is not authorized in Firebase Authentication → Settings → Authorized domains.`
+          );
+          return;
+        }
+        setRedirectAuthError(raw);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const signInGoogleRedirect = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const res = await signInWithPopup(auth, googleProvider);
-      const user = res.user;
-      const ok = await checkIsAdminEmail(user.email, Boolean(user.emailVerified));
-      setIsAdmin(ok);
-      if (!ok) {
-        return {
-          ok: false,
-          error: `Signed in as ${user.email || 'unknown'}, which is not an authorized admin account.`,
-        };
-      }
-      const fullSnap = await fetchPublicGameSnapshot(true);
-      setRemote(fullSnap);
+      await signInWithRedirect(auth, googleProvider);
       return { ok: true };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
-      return { ok: false, error: msg };
+      const raw = err instanceof Error ? err.message : 'Google redirect sign-in failed.';
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      if (raw.includes('unauthorized-domain')) {
+        return {
+          ok: false,
+          error: `Domain "${host}" is not authorized in Firebase Authentication → Settings → Authorized domains.`,
+        };
+      }
+      return { ok: false, error: raw };
     }
   }, []);
 
-  const signOutAdmin = useCallback(async () => {
+  const signInGooglePopup = useCallback(async (): Promise<{
+    ok: boolean;
+    user?: User;
+    redirected?: boolean;
+    canRetryRedirect?: boolean;
+    error?: string;
+  }> => {
+    // When same-origin authDomain proxy is enabled on iOS Safari or standalone Home Screen apps,
+    // redirect sign-in is the most reliable flow and avoids ITP cross-domain storage loss.
+    if (isSameOriginAuthDomain() && isIosSafariOrStandalone()) {
+      const redir = await signInGoogleRedirect();
+      if (!redir.ok) return { ok: false, error: redir.error };
+      return { ok: true, redirected: true };
+    }
+
+    try {
+      const res = await signInWithPopup(auth, googleProvider);
+      const user = res.user;
+      if (!user.emailVerified) {
+        return {
+          ok: false,
+          error: 'Please use a verified Google email account to sign in.',
+        };
+      }
+      return { ok: true, user };
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : 'Google sign-in failed.';
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      if (raw.includes('popup-closed-by-user')) {
+        return { ok: false, error: 'Google sign-in window was closed before completing.' };
+      }
+      if (raw.includes('popup-blocked') || raw.includes('operation-not-supported-in-this-environment')) {
+        return {
+          ok: false,
+          canRetryRedirect: true,
+          error:
+            'The sign-in popup was blocked by your browser. Allow popups for this site and retry, or tap "Try Redirect Sign-In" below.',
+        };
+      }
+      if (raw.includes('unauthorized-domain')) {
+        return {
+          ok: false,
+          error: `Domain "${host}" is not authorized in Firebase Authentication → Settings → Authorized domains.`,
+        };
+      }
+      return { ok: false, error: raw };
+    }
+  }, [signInGoogleRedirect]);
+
+  const signOutUser = useCallback(async () => {
     await signOut(auth);
     setIsAdmin(false);
     const publicSnap = await fetchPublicGameSnapshot(false);
     setRemote(publicSnap);
   }, []);
+
+  const signInAdmin = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    const res = await signInGooglePopup();
+    if (res.redirected) return { ok: true };
+    if (!res.ok || !res.user) return { ok: false, error: res.error };
+    const ok = await checkIsAdminEmail(res.user.email, Boolean(res.user.emailVerified));
+    setIsAdmin(ok);
+    if (!ok) {
+      return {
+        ok: false,
+        error: `Signed in as ${res.user.email || 'unknown'}, which is not an authorized admin account.`,
+      };
+    }
+    const fullSnap = await fetchPublicGameSnapshot(true);
+    setRemote(fullSnap);
+    return { ok: true };
+  }, [signInGooglePopup]);
+
+  const signOutAdmin = signOutUser;
 
   const site = useMemo<SiteConfig>(() => {
     if (!remote.site) return DEFAULT_SITE_CONFIG;
@@ -309,6 +434,12 @@ export function GameConfigProvider({ children }: { children: React.ReactNode }) 
       officialLeaderboard: remote.officialLeaderboard,
       hiddenScores: remote.hiddenScores,
       hiddenScoreIdSet,
+      signInGooglePopup,
+      signInGoogleRedirect,
+      redirectAuthUser,
+      redirectAuthError,
+      clearRedirectAuthState,
+      signOutUser,
       signInAdmin,
       signOutAdmin,
       refreshConfig,
@@ -335,6 +466,12 @@ export function GameConfigProvider({ children }: { children: React.ReactNode }) 
       remote.officialLeaderboard,
       remote.hiddenScores,
       hiddenScoreIdSet,
+      signInGooglePopup,
+      signInGoogleRedirect,
+      redirectAuthUser,
+      redirectAuthError,
+      clearRedirectAuthState,
+      signOutUser,
       signInAdmin,
       signOutAdmin,
       refreshConfig,

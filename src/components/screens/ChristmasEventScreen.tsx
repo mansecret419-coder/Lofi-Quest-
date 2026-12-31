@@ -118,6 +118,7 @@ export function ChristmasEventScreen({ profile, onExit }: ChristmasEventScreenPr
   const [startScene, setStartScene] = useState<ChristmasEventSceneNumber>(1);
   const [paused, setPaused] = useState(false);
   const [introOpen, setIntroOpen] = useState(true);
+  const [initError, setInitError] = useState<string | null>(null);
   const [reunionStep, setReunionStep] = useState<number | null>(null);
   const [endResult, setEndResult] = useState<{
     result: ChristmasEventResult;
@@ -183,67 +184,79 @@ export function ChristmasEventScreen({ profile, onExit }: ChristmasEventScreenPr
     introOpenRef.current = shouldShowIntro;
     setIntroOpen(shouldShowIntro);
 
-    const game = new Phaser.Game({
-      type: Phaser.AUTO,
-      parent: container,
-      width: 1280,
-      height: 720,
-      backgroundColor: '#0b1838',
-      render: {
-        pixelArt: true,
-        antialias: false,
-      },
-      scale: {
-        mode: Phaser.Scale.FIT,
-        autoCenter: Phaser.Scale.CENTER_BOTH,
-      },
-      physics: {
-        default: 'arcade',
-        arcade: {
-          gravity: { x: 0, y: 1180 },
-          debug: false,
+    setInitError(null);
+    let game: Phaser.Game | null = null;
+    try {
+      game = new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: container,
+        width: 1280,
+        height: 720,
+        backgroundColor: '#0b1838',
+        render: {
+          pixelArt: true,
+          antialias: false,
         },
-      },
-      scene: [],
-    });
-
-    game.events.once('ready', () => {
-      const activeScene = game.scene.add('ChristmasEventScene', ChristmasEventScene, true, {
-        cosmetic: skinRef.current,
-        initialScene: startScene,
-        initialCluesFound: loadChristmasEventProgress().cluesFound,
-        touchInput: touchRef.current,
-        callbacks: {
-          onHudUpdate: (snapshot: ChristmasEventHudSnapshot) => setHud(snapshot),
-          onSceneReached: (scene: ChristmasEventSceneNumber, clues: string[]) => {
-            setSavedProgress((prev) => recordChristmasEventSceneReached(prev, scene, clues));
-          },
-          onRunComplete: (result: ChristmasEventResult) => {
-            setEndResult({ result, newlyCompleted: false });
-          },
-          onTogglePauseRequest: () => {
-            if (introOpenRef.current || endResultRef.current || reunionStepRef.current !== null) return;
-            setPaused((prev) => {
-              const next = !prev;
-              sceneRef.current?.setPaused(next);
-              return next;
-            });
-          },
-          onReunionTrigger: () => {
-            setReunionStep(0);
+        scale: {
+          mode: Phaser.Scale.FIT,
+          autoCenter: Phaser.Scale.CENTER_BOTH,
+        },
+        physics: {
+          default: 'arcade',
+          arcade: {
+            gravity: { x: 0, y: 1180 },
+            debug: false,
           },
         },
-      }) as ChristmasEventScene;
+        scene: [],
+      });
 
-      sceneRef.current = activeScene;
-      if (introOpenRef.current) {
-        activeScene?.setPaused(true);
-      }
-    });
+      game.events.once('ready', () => {
+        if (!game) return;
+        const activeScene = game.scene.add('ChristmasEventScene', ChristmasEventScene, true, {
+          cosmetic: skinRef.current,
+          initialScene: startScene,
+          initialCluesFound: loadChristmasEventProgress().cluesFound,
+          touchInput: touchRef.current,
+          callbacks: {
+            onHudUpdate: (snapshot: ChristmasEventHudSnapshot) => setHud(snapshot),
+            onSceneReached: (scene: ChristmasEventSceneNumber, clues: string[]) => {
+              setSavedProgress((prev) => recordChristmasEventSceneReached(prev, scene, clues));
+            },
+            onRunComplete: (result: ChristmasEventResult) => {
+              setEndResult({ result, newlyCompleted: false });
+            },
+            onTogglePauseRequest: () => {
+              if (introOpenRef.current || endResultRef.current || reunionStepRef.current !== null) return;
+              setPaused((prev) => {
+                const next = !prev;
+                sceneRef.current?.setPaused(next);
+                return next;
+              });
+            },
+            onReunionTrigger: () => {
+              setReunionStep(0);
+            },
+          },
+        }) as ChristmasEventScene;
+
+        sceneRef.current = activeScene;
+        if (introOpenRef.current) {
+          activeScene?.setPaused(true);
+        }
+      });
+    } catch (err) {
+      console.error('ChristmasEventScreen Phaser init failed:', err);
+      setInitError(err instanceof Error ? err.message : 'Unable to start the event renderer on this device.');
+    }
 
     return () => {
       sceneRef.current = null;
-      game.destroy(true);
+      try {
+        game?.destroy(true);
+      } catch {
+        // Ignore teardown errors after failed init
+      }
     };
   }, [hasStarted, attemptKey, startScene]);
 
@@ -349,6 +362,34 @@ export function ChristmasEventScreen({ profile, onExit }: ChristmasEventScreenPr
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#060f26]">
       <div ref={hostRef} className="w-full h-full" />
+
+      {initError && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#060f26]/95 p-4">
+          <div className="navy-panel rounded-2xl max-w-md w-full p-5 text-center space-y-3">
+            <h2 className="font-display font-bold text-xl text-white">Event Renderer Unavailable</h2>
+            <p className="text-xs text-sky-200/85 leading-relaxed">{initError}</p>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setInitError(null);
+                  setAttemptKey((k) => k + 1);
+                }}
+                className="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs"
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                onClick={onExit}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-100 font-bold text-xs border border-sky-400/35"
+              >
+                Back to Modes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* TOP HUD (hidden during opening villager dialogue so Scene 1 stays clean like IMG_2638) */}
       {!introOpen && (

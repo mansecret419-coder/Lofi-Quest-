@@ -2,7 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>LOFI QUEST</title>
     <meta
       name="description"
@@ -23,7 +25,52 @@
     />
   </head>
   <body class="bg-[#071121] text-white antialiased selection:bg-cyan-400 selection:text-slate-950 overflow-hidden">
-    <div id="root"></div>
+    <div id="root">
+      <div id="lofi-boot-splash" style="min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;background:#071121;color:#e0f2fe;font-family:system-ui,-apple-system,sans-serif;">
+        <div style="font-size:28px;font-weight:800;letter-spacing:0.06em;color:#ffffff;margin-bottom:8px;">LOFI QUEST</div>
+        <div id="lofi-boot-status" style="font-size:13px;color:#7dd3fc;">Loading expedition...</div>
+        <button id="lofi-boot-reload" type="button" onclick="window.location.reload()" style="display:none;margin-top:16px;padding:10px 20px;border-radius:10px;border:2px solid #231807;background:#f5b91a;color:#131d33;font-weight:800;font-size:14px;cursor:pointer;">Reload Game</button>
+      </div>
+    </div>
+    <noscript>
+      <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#071121;color:#fff;font-family:system-ui,sans-serif;padding:24px;text-align:center;">
+        JavaScript is required to play LOFI QUEST. Please enable JavaScript and reload.
+      </div>
+    </noscript>
+    <script>
+      (function () {
+        var shown = false;
+        function showBootError(msg) {
+          if (shown) return;
+          var status = document.getElementById('lofi-boot-status');
+          var btn = document.getElementById('lofi-boot-reload');
+          if (!status) return; // React already mounted and replaced #lofi-boot-splash
+          shown = true;
+          status.style.color = '#fecaca';
+          status.textContent = msg || 'Unable to start LOFI QUEST. Please reload or try a newer browser.';
+          if (btn) btn.style.display = 'inline-block';
+        }
+        window.addEventListener('error', function (ev) {
+          var status = document.getElementById('lofi-boot-status');
+          if (!status) return;
+          var detail = ev && ev.message ? ' (' + String(ev.message).slice(0, 140) + ')' : '';
+          showBootError('Startup error detected' + detail);
+        });
+        window.addEventListener('unhandledrejection', function (ev) {
+          var status = document.getElementById('lofi-boot-status');
+          if (!status) return;
+          var reason = ev && ev.reason;
+          var msg = reason && reason.message ? String(reason.message).slice(0, 140) : 'Unexpected startup rejection';
+          showBootError('Startup error detected (' + msg + ')');
+        });
+        window.setTimeout(function () {
+          var status = document.getElementById('lofi-boot-status');
+          if (status) {
+            showBootError('Loading is taking longer than usual. Check your connection and tap Reload Game.');
+          }
+        }, 12000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

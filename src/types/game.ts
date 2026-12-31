@@ -35,6 +35,19 @@ export interface PlayerSettings {
   showTouchControls: 'auto' | 'always' | 'keyboard_only';
 }
 
+export type AccountStatus = 'active' | 'suspended';
+
+export type CloudSyncStatus = 'local' | 'syncing' | 'synced' | 'offline' | 'error' | 'suspended';
+
+export interface PlayerStats {
+  gamesPlayed: number;
+  wins: number;
+  losses: number;
+  bestScore: number;
+  totalCoinsEarned: number;
+  totalSuiShardsEarned: number;
+}
+
 export interface PlayerProfile {
   name: string;
   level: number;
@@ -53,6 +66,18 @@ export interface PlayerProfile {
   claimedDailyDay: number;
   lastDailyClaimDate: string | null;
   settings: PlayerSettings;
+  // Optional cloud account & tracking fields (populated for Google accounts / migrated saves)
+  uid?: string | null;
+  playerId?: string | null;
+  guestId?: string | null;
+  email?: string | null;
+  photoUrl?: string | null;
+  accountStatus?: AccountStatus;
+  totalPlaytimeSec?: number;
+  achievements?: string[];
+  stats?: PlayerStats;
+  syncVersion?: number;
+  lastSyncedAt?: string | null;
 }
 
 export interface RunResult {

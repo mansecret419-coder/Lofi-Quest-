@@ -111,12 +111,23 @@ export function TopHudBar({
                 onOpenAccountUpgrade();
               }}
               className="flex items-center gap-1 text-[10px] md:text-[11px] font-bold px-1.5 md:px-2 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/40 text-sky-200 hover:bg-sky-500/35 transition-colors shrink-0"
-              title={activeAddress ? `Connected: ${activeAddress}` : 'Guest Session — Click to link Sui Wallet or zkLogin'}
+              title={
+                activeAddress
+                  ? `Connected Wallet: ${activeAddress}${profile.playerId ? ` • ID: ${profile.playerId}` : ''}`
+                  : profile.playerId
+                    ? `Player ID: ${profile.playerId} (Cloud Saved) — Click to link a Sui wallet`
+                    : 'Guest Session (Local Save) — Click to sign in with Google or link a Sui wallet'
+              }
             >
               {activeAddress ? (
                 <>
                   <ShieldCheck className="w-3 h-3 text-emerald-300" />
                   <span className="font-mono-num">{formatShortAddress(activeAddress)}</span>
+                </>
+              ) : profile.playerId ? (
+                <>
+                  <ShieldCheck className="w-3 h-3 text-cyan-300" />
+                  <span className="font-mono-num">{profile.playerId}</span>
                 </>
               ) : (
                 <>

@@ -33,32 +33,14 @@
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": [
-        "tagline",
-        "loginWelcomeTitle",
-        "loginSubtitle",
-        "lobbyPlayHint",
-        "modeSelectSubtitle",
-        "storyCardBadge",
-        "storyCardDescription",
-        "rescueCardBadge",
-        "rescueCardDescription",
-        "announcementBanner",
-        "announcementEnabled",
-        "maintenanceNotice",
-        "maintenanceEnabled",
-        "campaignTitle",
-        "campaignSubtitle",
-        "campaignRule",
-        "campaignClosingLine",
-        "dailyRewards",
-        "loadingTips",
-        "hiddenCosmeticIds",
-        "hiddenKioskIds",
-        "hiddenLevelIds",
-        "hiddenEventIds",
-        "hiddenLinkIds",
-        "updatedAt",
-        "updatedBy"
+        "tagline", "loginWelcomeTitle", "loginSubtitle", "lobbyPlayHint",
+        "modeSelectSubtitle", "storyCardBadge", "storyCardDescription",
+        "rescueCardBadge", "rescueCardDescription", "announcementBanner",
+        "announcementEnabled", "maintenanceNotice", "maintenanceEnabled",
+        "campaignTitle", "campaignSubtitle", "campaignRule", "campaignClosingLine",
+        "dailyRewards", "loadingTips",
+        "hiddenCosmeticIds", "hiddenKioskIds", "hiddenLevelIds", "hiddenEventIds", "hiddenLinkIds",
+        "updatedAt", "updatedBy"
       ]
     },
     "Cosmetic": {
@@ -82,20 +64,9 @@
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": [
-        "id",
-        "name",
-        "description",
-        "scarfColor",
-        "scarfAccent",
-        "backpackColor",
-        "source",
-        "priceCoins",
-        "priceSui",
-        "enabled",
-        "sortOrder",
-        "createdAt",
-        "updatedAt",
-        "updatedBy"
+        "id", "name", "description", "scarfColor", "scarfAccent", "backpackColor",
+        "source", "priceCoins", "priceSui", "enabled", "sortOrder",
+        "createdAt", "updatedAt", "updatedBy"
       ]
     },
     "KioskPreviewItem": {
@@ -117,23 +88,14 @@
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": [
-        "itemId",
-        "name",
-        "description",
-        "priceMist",
-        "priceSuiDisplay",
-        "cosmeticId",
-        "sellerAddress",
-        "enabled",
-        "sortOrder",
-        "createdAt",
-        "updatedAt",
-        "updatedBy"
+        "itemId", "name", "description", "priceMist", "priceSuiDisplay",
+        "cosmeticId", "sellerAddress", "enabled", "sortOrder",
+        "createdAt", "updatedAt", "updatedBy"
       ]
     },
     "LevelConfigOverride": {
       "title": "LevelConfigOverride",
-      "description": "Admin overrides for built-in campaign/rescue levels or newly added custom levels backed by a playable template layout.",
+      "description": "Admin overrides for built-in campaign/rescue levels or custom levels.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -164,32 +126,11 @@
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": [
-        "id",
-        "code",
-        "islandId",
-        "islandName",
-        "orderInIsland",
-        "mode",
-        "title",
-        "subtitle",
-        "storyIntro",
-        "objectivesList",
-        "objectiveTitle",
-        "objectiveTotal",
-        "endingText",
-        "endingQuote",
-        "closingLine",
-        "isBoss",
-        "bossName",
-        "recommendedPower",
-        "rewardCoins",
-        "rewardXp",
-        "enabled",
-        "isCustom",
-        "templateLevelId",
-        "createdAt",
-        "updatedAt",
-        "updatedBy"
+        "id", "code", "islandId", "islandName", "orderInIsland", "mode",
+        "title", "subtitle", "storyIntro", "objectivesList", "objectiveTitle",
+        "objectiveTotal", "endingText", "endingQuote", "closingLine",
+        "isBoss", "bossName", "recommendedPower", "rewardCoins", "rewardXp",
+        "enabled", "isCustom", "templateLevelId", "createdAt", "updatedAt", "updatedBy"
       ]
     },
     "GameEvent": {
@@ -209,16 +150,8 @@
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": [
-        "id",
-        "title",
-        "description",
-        "badgeText",
-        "accentColor",
-        "active",
-        "sortOrder",
-        "createdAt",
-        "updatedAt",
-        "updatedBy"
+        "id", "title", "description", "badgeText", "accentColor",
+        "active", "sortOrder", "createdAt", "updatedAt", "updatedBy"
       ]
     },
     "CommunityLink": {
@@ -235,16 +168,7 @@
         "updatedAt": { "type": "string", "format": "date-time" },
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
-      "required": [
-        "id",
-        "label",
-        "handle",
-        "sortOrder",
-        "enabled",
-        "createdAt",
-        "updatedAt",
-        "updatedBy"
-      ]
+      "required": ["id", "label", "handle", "sortOrder", "enabled", "createdAt", "updatedAt", "updatedBy"]
     },
     "LeaderboardRecord": {
       "title": "LeaderboardRecord",
@@ -265,23 +189,13 @@
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": [
-        "id",
-        "playerName",
-        "mode",
-        "levelId",
-        "score",
-        "durationSec",
-        "coins",
-        "authType",
-        "verification",
-        "createdAt",
-        "updatedAt",
-        "updatedBy"
+        "id", "playerName", "mode", "levelId", "score", "durationSec",
+        "coins", "authType", "verification", "createdAt", "updatedAt", "updatedBy"
       ]
     },
     "HiddenScore": {
       "title": "HiddenScore",
-      "description": "Marker document hiding a moderated player-submitted leaderboard entry from /api/leaderboard.",
+      "description": "Marker document hiding a moderated player-submitted leaderboard entry.",
       "type": "object",
       "properties": {
         "scoreId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -294,7 +208,7 @@
     },
     "AdminUser": {
       "title": "AdminUser",
-      "description": "Authorized admin email record granting access to manage LOFI QUEST content. Strictly isolated from public reads.",
+      "description": "Authorized admin email record granting access to manage LOFI QUEST.",
       "type": "object",
       "properties": {
         "email": { "type": "string", "maxLength": 128 },
@@ -303,6 +217,170 @@
         "addedBy": { "type": "string", "maxLength": 128 }
       },
       "required": ["email", "note", "addedAt", "addedBy"]
+    },
+    "PlayerAccount": {
+      "title": "PlayerAccount",
+      "description": "Private player identity and linked Sui wallet record. Strictly isolated to owner and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerId": { "type": "string", "maxLength": 24, "pattern": "^LQ-[A-Z0-9]{8}$" },
+        "email": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "username": { "type": "string", "maxLength": 24, "pattern": "^[a-zA-Z0-9 _\\-]+$" },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "authProvider": { "type": "string", "enum": ["google"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "role": { "type": "string", "enum": ["player"] },
+        "suiWalletAddress": { "type": "string", "maxLength": 68 },
+        "zkLoginAddress": { "type": "string", "maxLength": 68 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "playerId", "email", "displayName", "username", "photoUrl",
+        "authProvider", "status", "role", "suiWalletAddress", "zkLoginAddress",
+        "createdAt", "lastLoginAt", "updatedAt"
+      ]
+    },
+    "PlayerIdReservation": {
+      "title": "PlayerIdReservation",
+      "description": "Permanent unique mapping from game Player ID (LQ-XXXXXXXX) to Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "string", "maxLength": 24, "pattern": "^LQ-[A-Z0-9]{8}$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["playerId", "uid", "username", "createdAt"]
+    },
+    "PlayerPublicProfile": {
+      "title": "PlayerPublicProfile",
+      "description": "Non-PII public explorer card (no email, no wallet secrets).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "playerId": { "type": "string", "maxLength": 24, "pattern": "^LQ-[A-Z0-9]{8}$" },
+        "username": { "type": "string", "maxLength": 24 },
+        "level": { "type": "number" },
+        "equippedCosmeticId": { "type": "string", "maxLength": 64 },
+        "bestScore": { "type": "number" },
+        "wins": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "playerId", "username", "level", "equippedCosmeticId", "bestScore", "wins", "updatedAt"]
+    },
+    "PlayerProgress": {
+      "title": "PlayerProgress",
+      "description": "Cloud-saved player progression, inventory, statistics, achievements, and settings with optimistic syncVersion locking.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "playerId": { "type": "string", "maxLength": 24, "pattern": "^LQ-[A-Z0-9]{8}$" },
+        "level": { "type": "number" },
+        "xp": { "type": "number" },
+        "xpToNext": { "type": "number" },
+        "coins": { "type": "number" },
+        "suiShardsCollected": { "type": "number" },
+        "totalPlaytimeSec": { "type": "number" },
+        "equippedCosmeticId": { "type": "string", "maxLength": 64 },
+        "unlockedCosmeticIds": { "type": "array", "description": "Up to 100 cosmetic IDs." },
+        "unlockedLevelIds": { "type": "array", "description": "Up to 100 unlocked level IDs." },
+        "completedLevelIds": { "type": "array", "description": "Up to 100 completed level IDs." },
+        "achievements": { "type": "array", "description": "Up to 100 achievement IDs." },
+        "inventory": { "type": "array", "description": "Up to 100 inventory item maps." },
+        "claimedDailyDay": { "type": "number" },
+        "lastDailyClaimDate": { "type": "string", "maxLength": 16 },
+        "settings": { "type": "object" },
+        "stats": { "type": "object" },
+        "syncVersion": { "type": "number" },
+        "lastDeviceId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "playerId", "level", "xp", "xpToNext", "coins", "suiShardsCollected",
+        "totalPlaytimeSec", "equippedCosmeticId", "unlockedCosmeticIds",
+        "unlockedLevelIds", "completedLevelIds", "achievements", "inventory",
+        "claimedDailyDay", "lastDailyClaimDate", "settings", "stats",
+        "syncVersion", "lastDeviceId", "createdAt", "updatedAt"
+      ]
+    },
+    "PlayerActivity": {
+      "title": "PlayerActivity",
+      "description": "Immutable append-only activity log tied to Player ID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "playerId": { "type": "string", "maxLength": 24, "pattern": "^LQ-[A-Z0-9]{8}$" },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "login", "logout", "guest_upgrade", "game_started", "game_completed",
+            "game_failed", "achievement_unlocked", "item_unlocked", "reward_claimed",
+            "progression_updated", "wallet_connected", "wallet_disconnected",
+            "transaction_recorded", "settings_updated", "admin_status_change"
+          ]
+        },
+        "summary": { "type": "string", "maxLength": 200 },
+        "mode": { "type": "string", "enum": ["story", "rescue", "survival", "system"] },
+        "levelId": { "type": "string", "maxLength": 64 },
+        "score": { "type": "number" },
+        "coinsDelta": { "type": "number" },
+        "txDigest": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "playerId", "eventType", "summary", "mode", "levelId", "score", "coinsDelta", "txDigest", "createdAt"]
+    },
+    "MatchHistory": {
+      "title": "MatchHistory",
+      "description": "Immutable append-only run and match history record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "playerId": { "type": "string", "maxLength": 24, "pattern": "^LQ-[A-Z0-9]{8}$" },
+        "playerName": { "type": "string", "maxLength": 24 },
+        "mode": { "type": "string", "enum": ["story", "rescue", "survival"] },
+        "levelId": { "type": "string", "maxLength": 64 },
+        "won": { "type": "boolean" },
+        "score": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "coinsEarned": { "type": "number" },
+        "xpEarned": { "type": "number" },
+        "heartsRemaining": { "type": "number" },
+        "verification": { "type": "string", "enum": ["Offchain Submitted", "Offchain Verified"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "uid", "playerId", "playerName", "mode", "levelId", "won",
+        "score", "durationSec", "coinsEarned", "xpEarned", "heartsRemaining",
+        "verification", "createdAt"
+      ]
+    },
+    "PlayerTransaction": {
+      "title": "PlayerTransaction",
+      "description": "Immutable append-only record of in-game unlocks, rewards, and Sui wallet/tx events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "playerId": { "type": "string", "maxLength": 24, "pattern": "^LQ-[A-Z0-9]{8}$" },
+        "txType": {
+          "type": "string",
+          "enum": ["cosmetic_unlock", "kiosk_purchase", "daily_reward", "wallet_link", "zklogin_verify"]
+        },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["COINS", "SUI", "XP"] },
+        "txDigest": { "type": "string", "maxLength": 80 },
+        "itemId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["recorded", "verified", "pending"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "playerId", "txType", "amount", "currency", "txDigest", "itemId", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -341,6 +419,34 @@
     "/admins/{emailLower}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Admin role allowlist keyed by lowercased email. Restricted strictly to admins and the user checking their own exact email."
+    },
+    "/players/{uid}": {
+      "schema": { "$ref": "#/entities/PlayerAccount" },
+      "description": "Private player identity & linked Sui wallet address. Strictly owner/admin read; admin-only status changes."
+    },
+    "/playerIds/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerIdReservation" },
+      "description": "Global unique reservation for permanent Player IDs (LQ-XXXXXXXX)."
+    },
+    "/playerPublic/{uid}": {
+      "schema": { "$ref": "#/entities/PlayerPublicProfile" },
+      "description": "Non-PII public explorer card safe for leaderboards and community views."
+    },
+    "/playerProgress/{uid}": {
+      "schema": { "$ref": "#/entities/PlayerProgress" },
+      "description": "Cloud-saved progression, inventory, achievements, stats, and settings with optimistic syncVersion locking."
+    },
+    "/playerActivity/{activityId}": {
+      "schema": { "$ref": "#/entities/PlayerActivity" },
+      "description": "Immutable append-only activity audit log scoped to Player ID."
+    },
+    "/matchHistory/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchHistory" },
+      "description": "Immutable append-only run and match history scoped to Player ID."
+    },
+    "/playerTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/PlayerTransaction" },
+      "description": "Immutable append-only record of rewards, cosmetic unlocks, and Sui wallet/tx events."
     }
   }
 }

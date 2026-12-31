@@ -13,14 +13,27 @@ service cloud.firestore {
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
     function isSignedIn() { return request.auth != null; }
+    function isOwner(uid) { return isSignedIn() && request.auth.uid == uid; }
     function hasVerifiedEmail() {
       return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
     }
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
+    function isValidUid(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_\\-]+$');
+    }
     function isValidScoreId(id) {
       return id is string && id.size() >= 1 && id.size() <= 80 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidPlayerId(pid) {
+      return pid is string && pid.size() == 11 && pid.matches('^LQ-[A-Z0-9]{8}$');
+    }
+    function isValidSuiAddressOrEmpty(addr) {
+      return addr is string && (addr == '' || (addr.size() == 66 && addr.matches('^0x[a-fA-F0-9]{64}$')));
+    }
+    function isValidOptionalHttpsUrl(url) {
+      return url is string && url.size() <= 500 && (url == '' || url.matches('^https://.*'));
     }
     function isValidEmailId(emailId) {
       return emailId is string
@@ -41,9 +54,13 @@ service cloud.firestore {
       return isBootstrapAdmin()
         || (hasVerifiedEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())));
     }
+    function isPlayerActive(uid) {
+      return exists(/databases/$(database)/documents/players/$(uid))
+        && get(/databases/$(database)/documents/players/$(uid)).data.status == 'active';
+    }
 
     // ------------------------------------------------------------------
-    // Validation Blueprints (called on BOTH create and update)
+    // Validation Blueprints — Existing Live Game Config Collections
     // ------------------------------------------------------------------
     function isValidSiteConfig(data) {
       return data.keys().hasAll([
@@ -294,10 +311,216 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
-    // Collection Rules
+    // Validation Blueprints — Player Ecosystem Collections
     // ------------------------------------------------------------------
+    function isValidPlayerAccount(data, docUid) {
+      return data.keys().hasAll([
+          'uid', 'playerId', 'email', 'displayName', 'username', 'photoUrl',
+          'authProvider', 'status', 'role', 'suiWalletAddress', 'zkLoginAddress',
+          'createdAt', 'lastLoginAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'playerId', 'email', 'displayName', 'username', 'photoUrl',
+          'authProvider', 'status', 'role', 'suiWalletAddress', 'zkLoginAddress',
+          'createdAt', 'lastLoginAt', 'updatedAt'
+        ])
+        && data.uid == docUid
+        && isValidUid(data.uid)
+        && isValidPlayerId(data.playerId)
+        && data.email is string && data.email.size() <= 128
+        && data.displayName is string && data.displayName.size() <= 60
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 24
+        && data.username.matches('^[a-zA-Z0-9 _\\-]+$')
+        && isValidOptionalHttpsUrl(data.photoUrl)
+        && data.authProvider == 'google'
+        && data.status in ['active', 'suspended']
+        && data.role == 'player'
+        && isValidSuiAddressOrEmpty(data.suiWalletAddress)
+        && isValidSuiAddressOrEmpty(data.zkLoginAddress)
+        && data.createdAt is timestamp
+        && data.lastLoginAt is timestamp
+        && data.updatedAt == request.time;
+    }
 
-    // Global Site Config (document ID strictly 'site')
+    function isValidPlayerIdReservation(data, docPlayerId) {
+      return data.keys().hasAll(['playerId', 'uid', 'username', 'createdAt'])
+        && data.keys().hasOnly(['playerId', 'uid', 'username', 'createdAt'])
+        && data.playerId == docPlayerId
+        && isValidPlayerId(data.playerId)
+        && isValidUid(data.uid)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 24
+        && data.createdAt == request.time;
+    }
+
+    function isValidPlayerPublicProfile(data, docUid) {
+      return data.keys().hasAll([
+          'uid', 'playerId', 'username', 'level', 'equippedCosmeticId',
+          'bestScore', 'wins', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'playerId', 'username', 'level', 'equippedCosmeticId',
+          'bestScore', 'wins', 'updatedAt'
+        ])
+        && data.uid == docUid
+        && isValidUid(data.uid)
+        && isValidPlayerId(data.playerId)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 24
+        && data.level is number && data.level >= 1 && data.level <= 500
+        && isValidId(data.equippedCosmeticId)
+        && data.bestScore is number && data.bestScore >= 0 && data.bestScore <= 10000000
+        && data.wins is number && data.wins >= 0 && data.wins <= 1000000
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSettingsMap(s) {
+      return s is map
+        && s.keys().hasAll(['soundEnabled', 'musicVolume', 'sfxVolume', 'reducedMotion', 'showTouchControls'])
+        && s.keys().hasOnly(['soundEnabled', 'musicVolume', 'sfxVolume', 'reducedMotion', 'showTouchControls'])
+        && s.soundEnabled is bool
+        && s.musicVolume is number && s.musicVolume >= 0 && s.musicVolume <= 1
+        && s.sfxVolume is number && s.sfxVolume >= 0 && s.sfxVolume <= 1
+        && s.reducedMotion is bool
+        && s.showTouchControls in ['auto', 'always', 'keyboard_only'];
+    }
+
+    function isValidStatsMap(st) {
+      return st is map
+        && st.keys().hasAll(['gamesPlayed', 'wins', 'losses', 'bestScore', 'totalCoinsEarned', 'totalSuiShardsEarned'])
+        && st.keys().hasOnly(['gamesPlayed', 'wins', 'losses', 'bestScore', 'totalCoinsEarned', 'totalSuiShardsEarned'])
+        && st.gamesPlayed is number && st.gamesPlayed >= 0 && st.gamesPlayed <= 1000000
+        && st.wins is number && st.wins >= 0 && st.wins <= 1000000
+        && st.losses is number && st.losses >= 0 && st.losses <= 1000000
+        && st.bestScore is number && st.bestScore >= 0 && st.bestScore <= 10000000
+        && st.totalCoinsEarned is number && st.totalCoinsEarned >= 0 && st.totalCoinsEarned <= 100000000
+        && st.totalSuiShardsEarned is number && st.totalSuiShardsEarned >= 0 && st.totalSuiShardsEarned <= 10000000;
+    }
+
+    function isValidPlayerProgress(data, docUid) {
+      return data.keys().hasAll([
+          'uid', 'playerId', 'level', 'xp', 'xpToNext', 'coins', 'suiShardsCollected',
+          'totalPlaytimeSec', 'equippedCosmeticId', 'unlockedCosmeticIds',
+          'unlockedLevelIds', 'completedLevelIds', 'achievements', 'inventory',
+          'claimedDailyDay', 'lastDailyClaimDate', 'settings', 'stats',
+          'syncVersion', 'lastDeviceId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'playerId', 'level', 'xp', 'xpToNext', 'coins', 'suiShardsCollected',
+          'totalPlaytimeSec', 'equippedCosmeticId', 'unlockedCosmeticIds',
+          'unlockedLevelIds', 'completedLevelIds', 'achievements', 'inventory',
+          'claimedDailyDay', 'lastDailyClaimDate', 'settings', 'stats',
+          'syncVersion', 'lastDeviceId', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == docUid
+        && isValidUid(data.uid)
+        && isValidPlayerId(data.playerId)
+        && data.level is number && data.level >= 1 && data.level <= 500
+        && data.xp is number && data.xp >= 0 && data.xp <= 10000000
+        && data.xpToNext is number && data.xpToNext >= 50 && data.xpToNext <= 10000000
+        && data.coins is number && data.coins >= 0 && data.coins <= 10000000
+        && data.suiShardsCollected is number && data.suiShardsCollected >= 0 && data.suiShardsCollected <= 10000000
+        && data.totalPlaytimeSec is number && data.totalPlaytimeSec >= 0 && data.totalPlaytimeSec <= 100000000
+        && isValidId(data.equippedCosmeticId)
+        && data.unlockedCosmeticIds is list && data.unlockedCosmeticIds.size() >= 1 && data.unlockedCosmeticIds.size() <= 100
+        && isStringMax(data.unlockedCosmeticIds[0], 64)
+        && data.unlockedLevelIds is list && data.unlockedLevelIds.size() >= 1 && data.unlockedLevelIds.size() <= 100
+        && isStringMax(data.unlockedLevelIds[0], 64)
+        && data.completedLevelIds is list && data.completedLevelIds.size() <= 100
+        && (data.completedLevelIds.size() == 0 || isStringMax(data.completedLevelIds[0], 64))
+        && data.achievements is list && data.achievements.size() <= 100
+        && (data.achievements.size() == 0 || isStringMax(data.achievements[0], 64))
+        && data.inventory is list && data.inventory.size() <= 100
+        && (data.inventory.size() == 0 || data.inventory[0] is map)
+        && data.claimedDailyDay is number && data.claimedDailyDay >= 0 && data.claimedDailyDay <= 365
+        && isStringMax(data.lastDailyClaimDate, 16)
+        && isValidSettingsMap(data.settings)
+        && isValidStatsMap(data.stats)
+        && data.syncVersion is number && data.syncVersion >= 1 && data.syncVersion <= 100000000
+        && isStringMax(data.lastDeviceId, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPlayerActivity(data, docId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'playerId', 'eventType', 'summary', 'mode',
+          'levelId', 'score', 'coinsDelta', 'txDigest', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'playerId', 'eventType', 'summary', 'mode',
+          'levelId', 'score', 'coinsDelta', 'txDigest', 'createdAt'
+        ])
+        && data.id == docId
+        && isValidScoreId(data.id)
+        && isValidUid(data.uid)
+        && isValidPlayerId(data.playerId)
+        && data.eventType in [
+          'login', 'logout', 'guest_upgrade', 'game_started', 'game_completed',
+          'game_failed', 'achievement_unlocked', 'item_unlocked', 'reward_claimed',
+          'progression_updated', 'wallet_connected', 'wallet_disconnected',
+          'transaction_recorded', 'settings_updated', 'admin_status_change'
+        ]
+        && isStringMax(data.summary, 200)
+        && data.mode in ['story', 'rescue', 'survival', 'system']
+        && isStringMax(data.levelId, 64)
+        && data.score is number && data.score >= 0 && data.score <= 10000000
+        && data.coinsDelta is number && data.coinsDelta >= -1000000 && data.coinsDelta <= 1000000
+        && isStringMax(data.txDigest, 80)
+        && data.createdAt == request.time;
+    }
+
+    function isValidMatchHistory(data, docId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'playerId', 'playerName', 'mode', 'levelId', 'won',
+          'score', 'durationSec', 'coinsEarned', 'xpEarned', 'heartsRemaining',
+          'verification', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'playerId', 'playerName', 'mode', 'levelId', 'won',
+          'score', 'durationSec', 'coinsEarned', 'xpEarned', 'heartsRemaining',
+          'verification', 'createdAt'
+        ])
+        && data.id == docId
+        && isValidScoreId(data.id)
+        && isValidUid(data.uid)
+        && isValidPlayerId(data.playerId)
+        && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 24
+        && data.mode in ['story', 'rescue', 'survival']
+        && isStringMax(data.levelId, 64)
+        && data.won is bool
+        && data.score is number && data.score >= 0 && data.score <= 10000000
+        && data.durationSec is number && data.durationSec >= 1 && data.durationSec <= 86400
+        && data.coinsEarned is number && data.coinsEarned >= 0 && data.coinsEarned <= 100000
+        && data.xpEarned is number && data.xpEarned >= 0 && data.xpEarned <= 100000
+        && data.heartsRemaining is number && data.heartsRemaining >= 0 && data.heartsRemaining <= 10
+        && data.verification in ['Offchain Submitted', 'Offchain Verified']
+        && data.createdAt == request.time;
+    }
+
+    function isValidPlayerTransaction(data, docId) {
+      return data.keys().hasAll([
+          'id', 'uid', 'playerId', 'txType', 'amount', 'currency',
+          'txDigest', 'itemId', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'playerId', 'txType', 'amount', 'currency',
+          'txDigest', 'itemId', 'status', 'createdAt'
+        ])
+        && data.id == docId
+        && isValidScoreId(data.id)
+        && isValidUid(data.uid)
+        && isValidPlayerId(data.playerId)
+        && data.txType in ['cosmetic_unlock', 'kiosk_purchase', 'daily_reward', 'wallet_link', 'zklogin_verify']
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.currency in ['COINS', 'SUI', 'XP']
+        && isStringMax(data.txDigest, 80)
+        && isStringMax(data.itemId, 64)
+        && data.status in ['recorded', 'verified', 'pending']
+        && data.createdAt == request.time;
+    }
+
+    // ------------------------------------------------------------------
+    // Existing Live Game Config Collection Rules
+    // ------------------------------------------------------------------
     match /gameConfig/{configId} {
       allow get: if configId == 'site';
       allow create: if configId == 'site' && isSignedIn() && isValidSiteConfig(incoming()) && isAdmin();
@@ -315,7 +538,6 @@ service cloud.firestore {
       allow delete: if configId == 'site' && isAdmin();
     }
 
-    // Cosmetics Catalog (public live game config, admin-only write)
     match /cosmetics/{cosmeticId} {
       allow get: if isValidId(cosmeticId);
       allow list: if resource.data.enabled == true || isAdmin();
@@ -332,7 +554,6 @@ service cloud.firestore {
       allow delete: if isValidId(cosmeticId) && isAdmin();
     }
 
-    // Sui Kiosk Preview Catalog (public live game config, admin-only write)
     match /kioskItems/{itemId} {
       allow get: if isValidId(itemId);
       allow list: if resource.data.enabled == true || isAdmin();
@@ -349,7 +570,6 @@ service cloud.firestore {
       allow delete: if isValidId(itemId) && isAdmin();
     }
 
-    // Levels Overrides & Custom Levels (public live game config, admin-only write)
     match /levels/{levelId} {
       allow get: if isValidId(levelId);
       allow list: if resource.data.enabled == true || isAdmin();
@@ -369,7 +589,6 @@ service cloud.firestore {
       allow delete: if isValidId(levelId) && isAdmin();
     }
 
-    // Island Events (public live game config, admin-only write)
     match /events/{eventId} {
       allow get: if isValidId(eventId);
       allow list: if resource.data.active == true || isAdmin();
@@ -386,7 +605,6 @@ service cloud.firestore {
       allow delete: if isValidId(eventId) && isAdmin();
     }
 
-    // Community Hub Links (public live game config, admin-only write)
     match /communityLinks/{linkId} {
       allow get: if isValidId(linkId);
       allow list: if resource.data.enabled == true || isAdmin();
@@ -402,7 +620,6 @@ service cloud.firestore {
       allow delete: if isValidId(linkId) && isAdmin();
     }
 
-    // Official / Featured Leaderboard Entries (public read, admin-only write)
     match /leaderboard/{entryId} {
       allow get: if isValidId(entryId);
       allow list: if resource.data.mode in ['story', 'rescue'] || isAdmin();
@@ -419,7 +636,6 @@ service cloud.firestore {
       allow delete: if isValidId(entryId) && isAdmin();
     }
 
-    // Moderated / Hidden Player-Submitted Scores (public read so Leaderboard hides them, admin-only write)
     match /hiddenScores/{scoreId} {
       allow get: if isValidScoreId(scoreId);
       allow list: if resource.data.active == true || isAdmin();
@@ -428,7 +644,6 @@ service cloud.firestore {
       allow delete: if isValidScoreId(scoreId) && isAdmin();
     }
 
-    // Admin Allowlist (STRICT PII isolation: only the user checking own exact email or an existing admin)
     match /admins/{emailLower} {
       allow get: if isValidEmailId(emailLower) && hasVerifiedEmail()
         && (request.auth.token.email.lower() == emailLower || isAdmin());
@@ -444,6 +659,164 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['note'])
         && isAdmin();
       allow delete: if isValidEmailId(emailLower) && emailLower != 'sammyayodele19@gmail.com' && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Player Ecosystem Collection Rules (PII-Isolated & Zero-Trust)
+    // ------------------------------------------------------------------
+
+    // Private player accounts — owner reads/updates own non-privileged fields; admin reads/lists/suspends
+    match /players/{uid} {
+      allow get: if isValidUid(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isOwner(uid) && hasVerifiedEmail() && isValidUid(uid)
+        && isValidPlayerAccount(incoming(), uid)
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'active'
+        && incoming().role == 'player'
+        && incoming().createdAt == request.time
+        && incoming().lastLoginAt == request.time
+        && existsAfter(/databases/$(database)/documents/playerIds/$(incoming().playerId));
+      allow update: if isValidUid(uid) && isValidPlayerAccount(incoming(), uid) && (
+        (
+          isOwner(uid) && hasVerifiedEmail()
+          && incoming().uid == existing().uid
+          && incoming().playerId == existing().playerId
+          && incoming().email == existing().email
+          && incoming().authProvider == existing().authProvider
+          && incoming().status == existing().status
+          && incoming().role == existing().role
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'username', 'photoUrl', 'suiWalletAddress',
+            'zkLoginAddress', 'lastLoginAt', 'updatedAt'
+          ])
+        ) || (
+          isAdmin()
+          && incoming().uid == existing().uid
+          && incoming().playerId == existing().playerId
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    // Global permanent Player ID uniqueness reservation
+    match /playerIds/{playerId} {
+      allow get: if isValidPlayerId(playerId) && isSignedIn()
+        && (resource.data.uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && hasVerifiedEmail() && isValidPlayerId(playerId)
+        && isValidPlayerIdReservation(incoming(), playerId)
+        && incoming().uid == request.auth.uid
+        && !exists(/databases/$(database)/documents/playerIds/$(playerId))
+        && existsAfter(/databases/$(database)/documents/players/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/players/$(request.auth.uid)).data.playerId == playerId;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Non-PII public explorer card (safe for display without leaking email/wallet)
+    match /playerPublic/{uid} {
+      allow get: if isValidUid(uid);
+      allow list: if resource.data.level >= 1 || isAdmin();
+      allow create: if isOwner(uid) && hasVerifiedEmail() && isValidUid(uid)
+        && isValidPlayerPublicProfile(incoming(), uid)
+        && existsAfter(/databases/$(database)/documents/players/$(uid))
+        && getAfter(/databases/$(database)/documents/players/$(uid)).data.playerId == incoming().playerId;
+      allow update: if isOwner(uid) && hasVerifiedEmail() && isValidUid(uid)
+        && isValidPlayerPublicProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().playerId == existing().playerId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'username', 'level', 'equippedCosmeticId', 'bestScore', 'wins', 'updatedAt'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    // Cloud save progress — owner/admin read; optimistic syncVersion monotonic guard blocks stale overwrites
+    match /playerProgress/{uid} {
+      allow get: if isValidUid(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isOwner(uid) && hasVerifiedEmail() && isValidUid(uid)
+        && isValidPlayerProgress(incoming(), uid)
+        && incoming().syncVersion == 1
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/players/$(uid))
+        && getAfter(/databases/$(database)/documents/players/$(uid)).data.playerId == incoming().playerId;
+      allow update: if isValidUid(uid) && isValidPlayerProgress(incoming(), uid) && (
+        (
+          isOwner(uid) && hasVerifiedEmail() && isPlayerActive(uid)
+          && incoming().uid == existing().uid
+          && incoming().playerId == existing().playerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().syncVersion == existing().syncVersion + 1
+          && incoming().totalPlaytimeSec >= existing().totalPlaytimeSec
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'level', 'xp', 'xpToNext', 'coins', 'suiShardsCollected',
+            'totalPlaytimeSec', 'equippedCosmeticId', 'unlockedCosmeticIds',
+            'unlockedLevelIds', 'completedLevelIds', 'achievements', 'inventory',
+            'claimedDailyDay', 'lastDailyClaimDate', 'settings', 'stats',
+            'syncVersion', 'lastDeviceId', 'updatedAt'
+          ])
+        ) || (
+          isAdmin()
+          && incoming().uid == existing().uid
+          && incoming().playerId == existing().playerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().syncVersion == existing().syncVersion + 1
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'level', 'xp', 'xpToNext', 'coins', 'suiShardsCollected',
+            'achievements', 'syncVersion', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if false;
+    }
+
+    // Append-only player activity logs
+    match /playerActivity/{activityId} {
+      allow get: if isValidScoreId(activityId) && isSignedIn()
+        && (resource.data.uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && hasVerifiedEmail() && isValidScoreId(activityId)
+        && isValidPlayerActivity(incoming(), activityId)
+        && (
+          (incoming().uid == request.auth.uid && incoming().eventType != 'admin_status_change')
+          || (isAdmin() && incoming().eventType == 'admin_status_change')
+        );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Append-only match history
+    match /matchHistory/{matchId} {
+      allow get: if isValidScoreId(matchId) && isSignedIn()
+        && (resource.data.uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && hasVerifiedEmail() && isValidScoreId(matchId)
+        && isValidMatchHistory(incoming(), matchId)
+        && incoming().uid == request.auth.uid
+        && incoming().verification == 'Offchain Submitted'
+        && isPlayerActive(request.auth.uid);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Append-only player transactions log
+    match /playerTransactions/{txId} {
+      allow get: if isValidScoreId(txId) && isSignedIn()
+        && (resource.data.uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && hasVerifiedEmail() && isValidScoreId(txId)
+        && isValidPlayerTransaction(incoming(), txId)
+        && incoming().uid == request.auth.uid
+        && incoming().status in ['recorded', 'pending']
+        && isPlayerActive(request.auth.uid);
+      allow update: if false;
+      allow delete: if false;
     }
   }
 }

@@ -15,7 +15,7 @@ import {
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
   tagline: 'Your Adventure Awaits!',
   loginWelcomeTitle: 'WELCOME BACK, EXPLORER!',
-  loginSubtitle: 'Sign in with zkLogin, connect a Sui wallet, or play offline as Guest',
+  loginSubtitle: 'Sign in with Google to save progress, or play right away as Guest',
   lobbyPlayHint: 'Choose Story or Rescue Mode',
   modeSelectSubtitle: 'Choose your journey, Explorer!',
   storyCardBadge: 'SINGLE-PLAYER • 15 LEVELS',

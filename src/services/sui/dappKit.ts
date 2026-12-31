@@ -16,17 +16,22 @@ export function getConfiguredNetwork(): SuiNetwork {
 
 export const defaultNetwork = getConfiguredNetwork();
 
-export const dAppKit = createDAppKit({
-  networks: ['testnet', 'mainnet', 'devnet'] as SuiNetwork[],
-  defaultNetwork,
-  autoConnect: true,
-  slushWalletConfig: null,
-  createClient: (network) =>
-    new SuiGrpcClient({
-      network,
-      baseUrl: GRPC_URLS[network],
-    }),
-});
+export function createSafeDAppKit() {
+  return createDAppKit({
+    networks: ['testnet', 'mainnet', 'devnet'] as SuiNetwork[],
+    defaultNetwork,
+    // Keep autoConnect false on initial load to avoid Safari/extension popup or storage stalls
+    autoConnect: false,
+    slushWalletConfig: null,
+    createClient: (network) =>
+      new SuiGrpcClient({
+        network,
+        baseUrl: GRPC_URLS[network],
+      }),
+  });
+}
+
+export const dAppKit = createSafeDAppKit();
 
 declare module '@mysten/dapp-kit-core' {
   interface Register {
@@ -34,15 +39,30 @@ declare module '@mysten/dapp-kit-core' {
   }
 }
 
-export async function fetchLiveSuiBalance(address: string, network: SuiNetwork = defaultNetwork): Promise<{
+export function isValidSuiAddress(address: string | null | undefined): boolean {
+  return typeof address === 'string' && /^0x[a-fA-F0-9]{64}$/.test(address.trim());
+}
+
+export async function fetchLiveSuiBalance(
+  address: string,
+  network: SuiNetwork = defaultNetwork
+): Promise<{
   ok: boolean;
   suiFormatted: string;
   mist: string;
   error?: string;
 }> {
+  if (!isValidSuiAddress(address)) {
+    return {
+      ok: false,
+      suiFormatted: '0',
+      mist: '0',
+      error: 'Invalid Sui address format.',
+    };
+  }
   try {
     const client = dAppKit.getClient(network);
-    const result = await client.getBalance({ owner: address });
+    const result = await client.getBalance({ owner: address.trim() });
     const mistStr = String(result.balance?.balance ?? '0');
     const mistVal = BigInt(mistStr || '0');
     const whole = mistVal / 1_000_000_000n;

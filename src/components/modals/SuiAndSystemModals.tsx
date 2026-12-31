@@ -19,7 +19,7 @@ import { formatShortAddress } from '../../services/sui/dappKit';
 import { loadKioskListings } from '../../services/sui/kiosk';
 import { beginZkLoginOAuth } from '../../services/sui/zklogin';
 import { uploadSaveToWalrus } from '../../services/storage/walrus';
-import { LeaderboardEntry, PlayerProfile, PlayerSettings } from '../../types/game';
+import { CloudSyncStatus, LeaderboardEntry, PlayerProfile, PlayerSettings } from '../../types/game';
 import { ConfigStatusResponse, KioskListingItem } from '../../types/sui';
 import { GoldCoinIcon, SuiDropletIcon } from '../common/LofiArtwork';
 import { soundFx } from '../../utils/audio';
@@ -333,22 +333,43 @@ export function LeaderboardModal({ onClose }: { onClose: () => void }) {
 /* ------------------------------------------------------------------ */
 export function SettingsModal({
   profile,
+  syncStatus = 'local',
+  isAdmin = false,
   onUpdateSettings,
   onOpenAccountLink,
   onOpenSetupDiagnostics,
+  onOpenAdmin,
+  onForceCloudSync,
   onDisconnectAccount,
   onClose,
 }: {
   profile: PlayerProfile;
+  syncStatus?: CloudSyncStatus;
+  isAdmin?: boolean;
   onUpdateSettings: (next: PlayerSettings) => void;
   onOpenAccountLink: () => void;
   onOpenSetupDiagnostics: () => void;
+  onOpenAdmin?: () => void;
+  onForceCloudSync?: () => void;
   onDisconnectAccount: () => void;
   onClose: () => void;
 }) {
   const [walrusMsg, setWalrusMsg] = useState<string | null>(null);
   const s = profile.settings;
   const activeAddr = profile.walletAddress || profile.zkLoginAddress;
+  const hasCloudAccount = Boolean(profile.uid && profile.playerId);
+  const syncLabel =
+    syncStatus === 'synced'
+      ? 'Cloud Synced'
+      : syncStatus === 'syncing'
+        ? 'Syncing...'
+        : syncStatus === 'offline'
+          ? 'Offline (Queued)'
+          : syncStatus === 'suspended'
+            ? 'Suspended'
+            : syncStatus === 'error'
+              ? 'Sync Retry Needed'
+              : 'Local Save Only';
 
   const handleWalrusBackup = async () => {
     soundFx.click();
@@ -452,52 +473,107 @@ export function SettingsModal({
           </div>
         </div>
 
-        {/* Account & Optional Cloud/Walrus */}
+        {/* Account, Cloud Save & Optional Walrus */}
         <div className="rounded-xl bg-[#071326] border border-sky-400/35 p-3 flex flex-col gap-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-extrabold text-white">Explorer Account</span>
-            <span className="font-mono-num text-cyan-300 font-bold">
-              {activeAddr ? formatShortAddress(activeAddr) : 'Guest (Local Save)'}
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="font-extrabold text-white">Player Account</span>
+            <span className="font-mono-num text-cyan-300 font-bold truncate">
+              {hasCloudAccount ? profile.playerId : profile.guestId || 'Guest'}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="flex items-center justify-between text-[11px] gap-2">
+            <span className="text-sky-200/75 font-semibold">Save Status</span>
+            <span
+              className={`font-bold ${
+                syncStatus === 'synced'
+                  ? 'text-emerald-300'
+                  : syncStatus === 'suspended' || syncStatus === 'error'
+                    ? 'text-rose-300'
+                    : syncStatus === 'offline'
+                      ? 'text-amber-300'
+                      : 'text-sky-200'
+              }`}
+            >
+              {syncLabel}
+            </span>
+          </div>
+
+          {activeAddr && (
+            <div className="flex items-center justify-between text-[11px] gap-2">
+              <span className="text-sky-200/75 font-semibold">Sui Wallet</span>
+              <span className="font-mono-num text-cyan-200 font-bold">
+                {formatShortAddress(activeAddr)}
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 pt-0.5">
             <button
               type="button"
               onClick={onOpenAccountLink}
               className="py-1.5 px-2.5 rounded-lg bg-cyan-400/20 hover:bg-cyan-400/35 border border-cyan-300/50 text-xs font-extrabold text-cyan-100 flex items-center justify-center gap-1"
             >
               <Link2 className="w-3.5 h-3.5" />
-              {activeAddr ? 'Switch Link' : 'Upgrade Guest'}
+              {hasCloudAccount ? 'Manage Wallet' : 'Upgrade Guest'}
             </button>
 
-            <button
-              type="button"
-              onClick={handleWalrusBackup}
-              className="py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/40 text-xs font-extrabold text-sky-100 flex items-center justify-center gap-1"
-            >
-              <CloudUpload className="w-3.5 h-3.5" />
-              Walrus Backup
-            </button>
+            {hasCloudAccount && onForceCloudSync ? (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.click();
+                  onForceCloudSync();
+                }}
+                className="py-1.5 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/45 text-xs font-extrabold text-emerald-100 flex items-center justify-center gap-1"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Sync Now
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleWalrusBackup}
+                className="py-1.5 px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/40 text-xs font-extrabold text-sky-100 flex items-center justify-center gap-1"
+              >
+                <CloudUpload className="w-3.5 h-3.5" />
+                Walrus Backup
+              </button>
+            )}
           </div>
 
           {walrusMsg && <p className="text-[11px] text-amber-200 leading-snug">{walrusMsg}</p>}
 
-          <div className="flex items-center justify-between pt-1">
-            <button
-              type="button"
-              onClick={onOpenSetupDiagnostics}
-              className="text-[11px] font-bold text-cyan-300 underline"
-            >
-              Sui Environment Status
-            </button>
-            {activeAddr && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onOpenSetupDiagnostics}
+                className="text-[11px] font-bold text-cyan-300 underline"
+              >
+                Sui Status
+              </button>
+              {isAdmin && onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.click();
+                    onOpenAdmin();
+                  }}
+                  className="text-[11px] font-bold text-amber-300 underline flex items-center gap-1"
+                >
+                  <ShieldCheck className="w-3 h-3" />
+                  Admin Console
+                </button>
+              )}
+            </div>
+            {(hasCloudAccount || activeAddr) && (
               <button
                 type="button"
                 onClick={onDisconnectAccount}
                 className="text-[11px] font-bold text-rose-300 hover:text-rose-200"
               >
-                Disconnect to Guest
+                {hasCloudAccount ? 'Sign Out' : 'Disconnect Wallet'}
               </button>
             )}
           </div>
@@ -513,6 +589,7 @@ export function SettingsModal({
 export function AccountLinkModal({
   profile,
   configStatus,
+  onSignInGoogle,
   onUpgradeToWallet,
   onUpgradeToZkLogin,
   onOpenSetupDiagnostics,
@@ -520,12 +597,9 @@ export function AccountLinkModal({
 }: {
   profile: PlayerProfile;
   configStatus?: ConfigStatusResponse | null;
+  onSignInGoogle?: () => Promise<{ ok: boolean; error?: string }>;
   onUpgradeToWallet: (address: string) => void;
-  onUpgradeToZkLogin?: (
-    provider: 'google' | 'apple',
-    address: string,
-    displayName?: string,
-  ) => void;
+  onUpgradeToZkLogin?: (address: string, displayName?: string) => void;
   onOpenSetupDiagnostics?: () => void;
   onClose: () => void;
 }) {
@@ -534,7 +608,27 @@ export function AccountLinkModal({
   const [connectOpen, setConnectOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
-  const [pendingProvider, setPendingProvider] = useState<'google' | 'apple' | null>(null);
+  const [pendingAction, setPendingAction] = useState<'google' | 'zklogin' | null>(null);
+
+  const hasCloudAccount = Boolean(profile.uid && profile.playerId);
+
+  const handleLinkGoogle = async () => {
+    if (!onSignInGoogle || pendingAction) return;
+    soundFx.click();
+    setMessage(null);
+    setNeedsSetup(false);
+    setPendingAction('google');
+    try {
+      const res = await onSignInGoogle();
+      if (res.ok) {
+        onClose();
+        return;
+      }
+      if (res.error) setMessage(res.error);
+    } finally {
+      setPendingAction(null);
+    }
+  };
 
   const handleLinkWallet = () => {
     soundFx.click();
@@ -546,23 +640,23 @@ export function AccountLinkModal({
     setConnectOpen(true);
   };
 
-  const handleLinkZkLogin = async (provider: 'google' | 'apple') => {
-    if (pendingProvider) return;
+  const handleLinkZkLogin = async () => {
+    if (pendingAction) return;
     soundFx.click();
     setMessage(null);
     setNeedsSetup(false);
-    setPendingProvider(provider);
+    setPendingAction('zklogin');
     try {
-      const res = await beginZkLoginOAuth(provider, configStatus);
+      const res = await beginZkLoginOAuth(configStatus);
       if (res.ok && res.address) {
-        onUpgradeToZkLogin?.(provider, res.address, res.name);
+        onUpgradeToZkLogin?.(res.address, res.name);
         onClose();
         return;
       }
       setMessage(res.message);
       setNeedsSetup(Boolean(res.needsSetup));
     } finally {
-      setPendingProvider(null);
+      setPendingAction(null);
     }
   };
 
@@ -570,7 +664,9 @@ export function AccountLinkModal({
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="navy-panel rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-3">
         <div className="flex items-center justify-between">
-          <h2 className="font-display font-bold text-2xl text-white">UPGRADE ACCOUNT</h2>
+          <h2 className="font-display font-bold text-2xl text-white">
+            {hasCloudAccount ? 'LINK SUI WALLET' : 'UPGRADE ACCOUNT'}
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -582,39 +678,49 @@ export function AccountLinkModal({
         </div>
 
         <p className="text-xs text-sky-200/85 leading-relaxed">
-          Linking a Sui Wallet or zkLogin identity preserves all your local XP (Lv. {profile.level}),{' '}
+          Upgrading preserves all your XP (Lv. {profile.level}),{' '}
           <span className="font-mono-num font-bold text-amber-300">{profile.coins} Coins</span>, relics, and unlocked stages.
+          Google sign-in and Sui wallet connections work independently.
         </p>
+
+        {!hasCloudAccount && onSignInGoogle && (
+          <button
+            type="button"
+            disabled={pendingAction !== null}
+            onClick={() => void handleLinkGoogle()}
+            className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-70 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 border-2 border-[#0b1c36]"
+          >
+            <span className="w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center">
+              G
+            </span>
+            {pendingAction === 'google' ? 'Signing in...' : 'Continue with Google (Cloud Save)'}
+          </button>
+        )}
+
+        <button
+          type="button"
+          disabled={pendingAction !== null}
+          onClick={() => void handleLinkZkLogin()}
+          className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 disabled:opacity-70 text-slate-950 font-black text-sm flex items-center justify-center gap-2"
+        >
+          <SuiDropletIcon className="w-4 h-4" />
+          {pendingAction === 'zklogin'
+            ? 'Waiting for Google zkLogin...'
+            : profile.zkLoginAddress
+              ? `Re-verify zkLogin (${formatShortAddress(profile.zkLoginAddress)})`
+              : 'Connect / Create Sui Wallet (Google zkLogin)'}
+        </button>
 
         <button
           type="button"
           onClick={handleLinkWallet}
-          className="w-full py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-sm flex items-center justify-center gap-2"
+          className="w-full py-2 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-sky-400/40 text-sky-100 font-extrabold text-xs flex items-center justify-center gap-2"
         >
-          <Wallet className="w-4 h-4" />
+          <Wallet className="w-4 h-4 text-cyan-300" />
           {connection.isConnected && connection.account
-            ? `Bind Wallet (${formatShortAddress(connection.account.address)})`
-            : 'Connect Sui Wallet'}
+            ? `Bind Browser Wallet (${formatShortAddress(connection.account.address)})`
+            : 'Or Connect Installed Sui Wallet'}
         </button>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={pendingProvider !== null}
-            onClick={() => void handleLinkZkLogin('google')}
-            className="py-2 px-3 rounded-xl bg-white disabled:opacity-70 text-slate-950 font-extrabold text-xs"
-          >
-            {pendingProvider === 'google' ? 'Waiting...' : 'Link Google zkLogin'}
-          </button>
-          <button
-            type="button"
-            disabled={pendingProvider !== null}
-            onClick={() => void handleLinkZkLogin('apple')}
-            className="py-2 px-3 rounded-xl bg-slate-900 disabled:opacity-70 border border-sky-400/40 text-white font-extrabold text-xs"
-          >
-            {pendingProvider === 'apple' ? 'Waiting...' : 'Link Apple zkLogin'}
-          </button>
-        </div>
 
         {connection.isConnected && (
           <button
@@ -691,10 +797,10 @@ export function SuiDiagnosticsModal({
           detail: `Connected target: ${configStatus.network.toUpperCase()} via SuiGrpcClient`,
         },
         {
-          label: 'zkLogin (Google / Apple OAuth)',
+          label: 'zkLogin (Google OAuth)',
           ready: configStatus.zkLogin.ready,
           detail: configStatus.zkLogin.ready
-            ? 'OAuth Client + Prover/Salt configured'
+            ? 'Google OAuth Client + Prover/Salt configured'
             : `Missing: ${configStatus.zkLogin.missing.join(', ')}`,
         },
         {

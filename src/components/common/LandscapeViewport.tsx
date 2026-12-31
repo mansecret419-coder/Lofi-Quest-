@@ -20,7 +20,7 @@ export function LandscapeViewport({ children }: LandscapeViewportProps) {
   }, []);
 
   return (
-    <div className="w-screen h-screen bg-[#050d1b] flex items-center justify-center overflow-hidden p-0 md:p-2">
+    <div className="w-screen h-screen h-[100dvh] bg-[#050d1b] flex items-center justify-center overflow-hidden p-0 md:p-2">
       <div
         className="relative w-full h-full md:max-w-[177.78vh] md:max-h-[56.25vw] md:aspect-video overflow-hidden rounded-none md:rounded-2xl border-0 md:border-2 md:border-sky-400/30 shadow-[0_24px_80px_rgba(0,0,0,0.85)] bg-[#081730]"
       >

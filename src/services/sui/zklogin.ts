@@ -1,7 +1,7 @@
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { generateNonce, generateRandomness } from '@mysten/sui/zklogin';
 import { ConfigStatusResponse } from '../../types/sui';
-import { dAppKit, defaultNetwork } from './dappKit';
+import { dAppKit, defaultNetwork, isValidSuiAddress } from './dappKit';
 
 const ZKLOGIN_SESSION_KEY = 'lofi_quest_zklogin_ephemeral_v1';
 const EPOCH_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -9,7 +9,6 @@ const OAUTH_POPUP_TIMEOUT_MS = 5 * 60 * 1000;
 
 export interface ZkLoginConfigCheck {
   googleReady: boolean;
-  appleReady: boolean;
   proverReady: boolean;
   saltReady: boolean;
   enokiReady: boolean;
@@ -27,7 +26,7 @@ export interface ZkLoginAuthResult {
 }
 
 interface StoredEphemeralSession {
-  provider: 'google' | 'apple';
+  provider: 'google';
   maxEpoch: number;
   randomness: string;
   secretKey: string;
@@ -96,7 +95,6 @@ export function getZkLoginConfigCheck(
 
     return {
       googleReady: Boolean(z.googleConfigured && proverReady && saltReadyForNetwork),
-      appleReady: Boolean(z.appleConfigured && proverReady && saltReadyForNetwork),
       proverReady,
       saltReady: saltReady && saltReadyForNetwork,
       enokiReady: Boolean(z.enokiConfigured),
@@ -105,14 +103,13 @@ export function getZkLoginConfigCheck(
   }
 
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() || '';
-  const appleClientId = import.meta.env.VITE_APPLE_CLIENT_ID?.trim() || '';
   const proverUrl = import.meta.env.VITE_ZKLOGIN_PROVER_URL?.trim() || '';
   const saltUrl = import.meta.env.VITE_ZKLOGIN_SALT_URL?.trim() || '';
   const enokiKey = import.meta.env.VITE_ENOKI_API_KEY?.trim() || '';
 
   const missing: string[] = [];
-  if (!googleClientId && !appleClientId) {
-    missing.push('GOOGLE_CLIENT_ID or APPLE_CLIENT_ID');
+  if (!googleClientId) {
+    missing.push('GOOGLE_CLIENT_ID');
   }
   const proverReady = Boolean(proverUrl || enokiKey || defaultNetwork !== 'mainnet');
   if (!proverReady) {
@@ -121,7 +118,6 @@ export function getZkLoginConfigCheck(
 
   return {
     googleReady: Boolean(googleClientId && proverReady),
-    appleReady: Boolean(appleClientId && proverReady),
     proverReady,
     saltReady: Boolean(saltUrl || enokiKey || defaultNetwork !== 'mainnet'),
     enokiReady: Boolean(enokiKey),
@@ -183,24 +179,23 @@ function waitForPopupOAuthResult(popup: Window): Promise<{
 }
 
 export async function beginZkLoginOAuth(
-  provider: 'google' | 'apple',
   configStatus?: ConfigStatusResponse | null,
 ): Promise<ZkLoginAuthResult> {
   if (typeof window === 'undefined') {
     return { ok: false, message: 'zkLogin is only available in the browser.' };
   }
 
+  const provider = 'google' as const;
+  const providerLabel = 'Google';
   const status = getZkLoginConfigCheck(configStatus);
-  const providerLabel = provider === 'google' ? 'Google' : 'Apple';
-  const isProviderReady = provider === 'google' ? status.googleReady : status.appleReady;
 
-  if (!isProviderReady) {
+  if (!status.googleReady) {
     const missingText =
       status.missing.length > 0 ? ` (${status.missing.join(', ')})` : '';
     return {
       ok: false,
       needsSetup: true,
-      message: `${providerLabel} zkLogin is not configured yet${missingText}. Open the setup guide to configure OAuth credentials and copy the callback URL, or continue with a Sui wallet / Guest Mode.`,
+      message: `Google zkLogin is not configured yet${missingText}. Open the setup guide to configure OAuth credentials and copy the callback URL, or continue with Google sign-in / Guest Mode.`,
     };
   }
 
@@ -254,10 +249,14 @@ export async function beginZkLoginOAuth(
     if (!startRes.ok || !startJson.url) {
       popup.close();
       clearZkLoginSession();
+      const staticHostHint =
+        startRes.status === 404
+          ? 'The /api/zklogin backend route is not reachable on this host. Make sure the Express backend server is deployed (static-only Vercel hosting cannot run /api/zklogin/*).'
+          : null;
       return {
         ok: false,
-        needsSetup: startRes.status === 503 || Boolean(startJson.missing?.length),
-        message: startJson.error || `Failed to start ${providerLabel} zkLogin.`,
+        needsSetup: startRes.status === 404 || startRes.status === 503 || Boolean(startJson.missing?.length),
+        message: startJson.error || staticHostHint || `Failed to start ${providerLabel} zkLogin.`,
       };
     }
 
@@ -305,13 +304,20 @@ export async function beginZkLoginOAuth(
       };
     }
 
+    if (!isValidSuiAddress(completeJson.address)) {
+      return {
+        ok: false,
+        message: 'zkLogin returned an invalid Sui wallet address. Please retry.',
+      };
+    }
+
     return {
       ok: true,
       address: completeJson.address,
       name: completeJson.name,
       email: completeJson.email,
       saltSource: completeJson.saltSource,
-      message: `Signed in with ${providerLabel} zkLogin!`,
+      message: 'Connected Sui wallet via Google zkLogin!',
     };
   } catch (err) {
     try {
@@ -333,7 +339,7 @@ export async function beginZkLoginOAuth(
  * fragment is stripped from the address bar without trusting unverified tokens.
  */
 export async function completeZkLoginFromUrlHash(): Promise<{
-  provider: 'google' | 'apple';
+  provider: 'google';
   address: string;
 } | null> {
   if (typeof window === 'undefined') return null;

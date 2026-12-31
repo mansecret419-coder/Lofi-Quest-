@@ -12,6 +12,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Trophy,
+  Users,
 } from 'lucide-react';
 import { useGameConfig } from '../../services/config/GameConfigContext';
 import {
@@ -22,12 +23,23 @@ import {
   AdminLevelsTab,
   AdminUsersTab,
 } from '../admin/AdminCatalogTabs';
+import { AdminPlayersTab } from '../admin/AdminPlayersTab';
 import { AdminSiteTab } from '../admin/AdminSiteTab';
 
-type AdminTabId = 'site' | 'events' | 'cosmetics' | 'levels' | 'rewards' | 'links' | 'leaderboard' | 'admins';
+type AdminTabId =
+  | 'site'
+  | 'players'
+  | 'events'
+  | 'cosmetics'
+  | 'levels'
+  | 'rewards'
+  | 'links'
+  | 'leaderboard'
+  | 'admins';
 
 const TABS: { id: AdminTabId; label: string; icon: React.ReactNode }[] = [
   { id: 'site', label: 'Site & Banners', icon: <Globe className="w-3.5 h-3.5" /> },
+  { id: 'players', label: 'Players', icon: <Users className="w-3.5 h-3.5" /> },
   { id: 'events', label: 'Events', icon: <CalendarDays className="w-3.5 h-3.5" /> },
   { id: 'cosmetics', label: 'Outfits', icon: <Palette className="w-3.5 h-3.5" /> },
   { id: 'levels', label: 'Levels', icon: <Map className="w-3.5 h-3.5" /> },
@@ -229,6 +241,9 @@ export function AdminScreen({ onBack }: { onBack: () => void }) {
                   onSaved={handleSaved}
                   onError={handleError}
                 />
+              )}
+              {tab === 'players' && (
+                <AdminPlayersTab onSaved={handleSaved} onError={handleError} />
               )}
               {tab === 'events' && (
                 <AdminEventsTab

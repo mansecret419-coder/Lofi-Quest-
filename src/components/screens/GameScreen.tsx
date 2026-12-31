@@ -71,6 +71,7 @@ export function GameScreen({
   const [paused, setPaused] = useState(false);
   const [introOpen, setIntroOpen] = useState(level.mode === 'story');
   const [showControlsHint, setShowControlsHint] = useState(true);
+  const [initError, setInitError] = useState<string | null>(null);
   const controlsRemainingMsRef = useRef(4500);
 
   const { activeCosmetics } = useGameConfig();
@@ -108,60 +109,73 @@ export function GameScreen({
     setShowControlsHint(true);
 
     const SceneClass = StoryScene;
+    setInitError(null);
 
-    const game = new Phaser.Game({
-      type: Phaser.AUTO,
-      parent: container,
-      width: 1280,
-      height: 720,
-      backgroundColor: level.mode === 'story' ? '#60a5fa' : '#1e163b',
-      scale: {
-        mode: Phaser.Scale.FIT,
-        autoCenter: Phaser.Scale.CENTER_BOTH,
-      },
-      physics: {
-        default: 'arcade',
-        arcade: {
-          gravity: { x: 0, y: 1150 },
-          debug: false,
+    let game: Phaser.Game | null = null;
+    try {
+      game = new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: container,
+        width: 1280,
+        height: 720,
+        backgroundColor: level.mode === 'story' ? '#60a5fa' : '#1e163b',
+        scale: {
+          mode: Phaser.Scale.FIT,
+          autoCenter: Phaser.Scale.CENTER_BOTH,
         },
-      },
-      scene: [],
-    });
-
-    const launchData: SceneLaunchData = {
-      levelId: level.id,
-      levelName: level.title,
-      mode: level.mode,
-      cosmetic: initialSkinRef.current,
-      touchInput: touchInputRef.current,
-      callbacks: {
-        onHudUpdate: (snapshot) => setHud(snapshot),
-        onRunComplete: (result) => onRunComplete(result),
-        onTogglePauseRequest: () => {
-          if (introOpenRef.current || hasResultRef.current || settingsOpenRef.current) return;
-          setPaused((prev) => {
-            const next = !prev;
-            sceneRef.current?.setPaused(next);
-            return next;
-          });
+        physics: {
+          default: 'arcade',
+          arcade: {
+            gravity: { x: 0, y: 1150 },
+            debug: false,
+          },
         },
-      },
-    };
+        scene: [],
+      });
 
-    const sceneKey = 'StoryScene';
-    game.events.once('ready', () => {
-      const activeScene = game.scene.add(sceneKey, SceneClass, true, launchData);
-      const resolved = (activeScene || game.scene.getScene(sceneKey)) as BasePlatformScene;
-      sceneRef.current = resolved;
-      if (level.mode === 'story' && introOpenRef.current) {
-        resolved?.setPaused(true);
-      }
-    });
+      const launchData: SceneLaunchData = {
+        levelId: level.id,
+        levelName: level.title,
+        mode: level.mode,
+        cosmetic: initialSkinRef.current,
+        touchInput: touchInputRef.current,
+        callbacks: {
+          onHudUpdate: (snapshot) => setHud(snapshot),
+          onRunComplete: (result) => onRunComplete(result),
+          onTogglePauseRequest: () => {
+            if (introOpenRef.current || hasResultRef.current || settingsOpenRef.current) return;
+            setPaused((prev) => {
+              const next = !prev;
+              sceneRef.current?.setPaused(next);
+              return next;
+            });
+          },
+        },
+      };
+
+      const sceneKey = 'StoryScene';
+      game.events.once('ready', () => {
+        if (!game) return;
+        const activeScene = game.scene.add(sceneKey, SceneClass, true, launchData);
+        const resolved = (activeScene || game.scene.getScene(sceneKey)) as BasePlatformScene;
+        sceneRef.current = resolved;
+        if (level.mode === 'story' && introOpenRef.current) {
+          resolved?.setPaused(true);
+        }
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to start the game canvas.';
+      console.error('[LOFI QUEST] Phaser initialization failed:', err);
+      setInitError(msg);
+    }
 
     return () => {
       sceneRef.current = null;
-      game.destroy(true);
+      try {
+        game?.destroy(true);
+      } catch {
+        // Ignore cleanup errors on failed init
+      }
     };
   }, [level.id, level.mode, level.title, runAttemptKey, onRunComplete]);
 
@@ -197,6 +211,36 @@ export function GameScreen({
     <div className="relative w-full h-full overflow-hidden bg-[#081529]">
       {/* Phaser 2D Game Canvas */}
       <div ref={hostRef} className="w-full h-full" />
+
+      {initError && (
+        <div className="absolute inset-0 z-50 bg-[#071121]/95 flex items-center justify-center p-6">
+          <div className="navy-panel rounded-2xl max-w-md w-full p-6 text-center space-y-4">
+            <h2 className="font-display font-bold text-2xl text-amber-300">Unable to Start Level</h2>
+            <p className="text-xs text-sky-100/90 leading-relaxed">
+              Your browser could not initialize the 2D graphics canvas. Try retrying or returning to Mode Select.
+            </p>
+            <p className="text-[11px] font-mono text-rose-200/85 bg-[#071121]/80 rounded-lg px-3 py-2 break-words">
+              {initError}
+            </p>
+            <div className="flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={onRestart}
+                className="gold-cta px-4 py-2 rounded-xl font-display font-bold text-sm text-[#131d33]"
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                onClick={onExitToModes}
+                className="px-4 py-2 rounded-xl bg-slate-800 border border-sky-400/40 font-bold text-sm text-white"
+              >
+                Back to Modes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* TOP GAMEPLAY HUD */}
       {!hasResult && (

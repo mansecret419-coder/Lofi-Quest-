@@ -1,78 +1,76 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Info, Loader2, ShieldCheck, Sparkles, UserCheck, Wallet } from 'lucide-react';
-import { useWalletConnection } from '@mysten/dapp-kit-react';
-import {
-  beginZkLoginOAuth,
-  getZkLoginConfigCheck,
-  prefetchSuiEpoch,
-} from '../../services/sui/zklogin';
-import { ConfigStatusResponse } from '../../types/sui';
+import { ArrowLeft, Loader2, ShieldCheck, UserCheck } from 'lucide-react';
 import { useGameConfig } from '../../services/config/GameConfigContext';
 import { LofiCharacter, LofiWordmark, SuiDropletIcon } from '../common/LofiArtwork';
-import { SuiWalletPickerModal } from '../modals/SuiWalletPickerModal';
 import { soundFx } from '../../utils/audio';
 
 const STORY_BG = '/src/assets/images/story_day_backdrop_1796431188511.jpg';
+const DEFAULT_LOGIN_SUBTITLE = 'Sign in with Google to save progress, or play right away as Guest';
 
 interface LoginScreenProps {
-  configStatus: ConfigStatusResponse | null;
+  onGoogleSignIn: () => Promise<{ ok: boolean; canRetryRedirect?: boolean; error?: string }>;
+  onGoogleRedirectSignIn?: () => Promise<{ ok: boolean; error?: string }>;
+  redirectAuthError?: string | null;
   onPlayAsGuest: () => void;
-  onWalletConnected: (address: string) => void;
-  onZkLoginSuccess: (provider: 'google' | 'apple', address: string, displayName?: string) => void;
   onBackToLoading: () => void;
-  onOpenSetupDiagnostics: () => void;
 }
 
 export function LoginScreen({
-  configStatus,
+  onGoogleSignIn,
+  onGoogleRedirectSignIn,
+  redirectAuthError,
   onPlayAsGuest,
-  onWalletConnected,
-  onZkLoginSuccess,
   onBackToLoading,
-  onOpenSetupDiagnostics,
 }: LoginScreenProps) {
   const { site } = useGameConfig();
-  const connection = useWalletConnection();
-  const [connectOpen, setConnectOpen] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
-  const [needsSetupPrompt, setNeedsSetupPrompt] = useState(false);
-  const [pendingProvider, setPendingProvider] = useState<'google' | 'apple' | null>(null);
-  const zkCheck = getZkLoginConfigCheck(configStatus);
+  const [canRetryRedirect, setCanRetryRedirect] = useState(false);
+  const [pendingGoogle, setPendingGoogle] = useState(false);
+
+  // Temporarily avoid showing legacy zkLogin / Sui wallet subtitle copy pulled from remote config
+  const rawSubtitle = (site.loginSubtitle || '').trim();
+  const displaySubtitle =
+    !rawSubtitle || /zklogin|sui\s*wallet/i.test(rawSubtitle)
+      ? DEFAULT_LOGIN_SUBTITLE
+      : rawSubtitle;
 
   useEffect(() => {
-    prefetchSuiEpoch();
-  }, []);
+    if (redirectAuthError) {
+      setStatusNotice(redirectAuthError);
+    }
+  }, [redirectAuthError]);
 
-  const handleZkLogin = async (provider: 'google' | 'apple') => {
-    if (pendingProvider) return;
+  const handleGoogleAuth = async () => {
+    if (pendingGoogle) return;
     soundFx.click();
     setStatusNotice(null);
-    setNeedsSetupPrompt(false);
-    setPendingProvider(provider);
+    setCanRetryRedirect(false);
+    setPendingGoogle(true);
     try {
-      const res = await beginZkLoginOAuth(provider, configStatus);
-      if (res.ok && res.address) {
-        onZkLoginSuccess(provider, res.address, res.name);
-        return;
+      const res = await onGoogleSignIn();
+      if (!res.ok && res.error) {
+        setStatusNotice(res.error);
+        setCanRetryRedirect(Boolean(res.canRetryRedirect));
       }
-      setStatusNotice(res.message);
-      setNeedsSetupPrompt(Boolean(res.needsSetup));
     } finally {
-      setPendingProvider(null);
+      setPendingGoogle(false);
     }
   };
 
-  const handleWalletClick = () => {
+  const handleGoogleRedirect = async () => {
+    if (!onGoogleRedirectSignIn || pendingGoogle) return;
     soundFx.click();
-    if (connection.isConnected && connection.account?.address) {
-      onWalletConnected(connection.account.address);
-      return;
+    setStatusNotice(null);
+    setCanRetryRedirect(false);
+    setPendingGoogle(true);
+    try {
+      const res = await onGoogleRedirectSignIn();
+      if (!res.ok && res.error) {
+        setStatusNotice(res.error);
+      }
+    } finally {
+      setPendingGoogle(false);
     }
-    setConnectOpen(true);
-    setNeedsSetupPrompt(false);
-    setStatusNotice(
-      'Select an installed Sui browser wallet in the modal. If none is installed, you can install Slush / Suiet or enter immediately via Play as Guest.'
-    );
   };
 
   return (
@@ -109,7 +107,7 @@ export function LoginScreen({
         </div>
       )}
 
-      {/* Left Foreground Lofi with Backpack + Wooden Sui Sign */}
+      {/* Left Foreground Lofi with Backpack + Wooden Sign */}
       <div className="hidden md:flex absolute left-6 bottom-16 z-10 items-end gap-3">
         <div className="flex flex-col items-center mb-8">
           <div className="wood-sign p-3 rounded-xl -rotate-3 flex items-center justify-center">
@@ -124,140 +122,84 @@ export function LoginScreen({
         />
       </div>
 
-      {/* Main Dark Navy Auth Card */}
+      {/* Main Dark Navy Auth Card — Google Sign-In & Guest Mode */}
       <div className="relative z-20 flex items-center justify-center md:justify-end h-[calc(100%-108px)] px-4 md:pr-14 pb-6">
-        <div className="navy-panel rounded-2xl w-full max-w-[390px] p-5 md:p-6 flex flex-col gap-3">
-          <div className="text-center">
+        <div className="navy-panel rounded-2xl w-full max-w-[390px] p-6 md:p-7 flex flex-col gap-4">
+          <div className="text-center space-y-1">
             <h1 className="font-display font-bold text-xl md:text-2xl tracking-wide text-white text-stroke-dark">
               {site.loginWelcomeTitle}
             </h1>
-            <p className="text-xs text-sky-200/80 font-semibold mt-0.5">
-              {site.loginSubtitle}
+            <p className="text-xs text-sky-200/85 font-semibold leading-snug">
+              {displaySubtitle}
             </p>
           </div>
 
-          {/* Google zkLogin */}
+          {/* 1. Continue with Google */}
           <button
             type="button"
-            disabled={pendingProvider !== null}
-            onClick={() => handleZkLogin('google')}
-            className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-70 text-slate-900 font-extrabold text-sm border-2 border-[#0b1c36] shadow flex items-center justify-between transition-transform active:translate-y-0.5"
+            disabled={pendingGoogle}
+            onClick={() => void handleGoogleAuth()}
+            className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-70 text-slate-900 font-extrabold text-sm border-2 border-[#0b1c36] shadow flex items-center justify-between transition-transform active:translate-y-0.5"
           >
             <span className="flex items-center gap-2.5">
-              {pendingProvider === 'google' ? (
+              {pendingGoogle ? (
                 <Loader2 className="w-5 h-5 animate-spin text-rose-500" />
               ) : (
                 <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-xs font-black flex items-center justify-center">
                   G
                 </span>
               )}
-              {pendingProvider === 'google' ? 'Waiting for Google...' : 'Continue with Google'}
+              {pendingGoogle ? 'Signing in...' : 'Continue with Google'}
             </span>
-            <span
-              className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                zkCheck.googleReady
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              {zkCheck.googleReady ? 'zkLogin Ready' : 'Setup Needed'}
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+              Cloud Save
             </span>
           </button>
 
-          {/* Apple zkLogin */}
-          <button
-            type="button"
-            disabled={pendingProvider !== null}
-            onClick={() => handleZkLogin('apple')}
-            className="w-full py-2.5 px-4 rounded-xl bg-[#111827] hover:bg-[#1f2937] disabled:opacity-70 text-white font-extrabold text-sm border-2 border-sky-300/35 shadow flex items-center justify-between transition-transform active:translate-y-0.5"
-          >
-            <span className="flex items-center gap-2.5">
-              {pendingProvider === 'apple' ? (
-                <Loader2 className="w-4 h-4 animate-spin text-sky-300" />
-              ) : (
-                <Sparkles className="w-4 h-4 text-sky-300" />
-              )}
-              {pendingProvider === 'apple' ? 'Waiting for Apple...' : 'Continue with Apple'}
-            </span>
-            <span
-              className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                zkCheck.appleReady
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'bg-slate-700 text-slate-300'
-              }`}
-            >
-              {zkCheck.appleReady ? 'zkLogin Ready' : 'Setup Needed'}
-            </span>
-          </button>
-
-          {/* Connect Sui Wallet */}
-          <button
-            type="button"
-            onClick={handleWalletClick}
-            className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-slate-950 font-black text-sm border-2 border-[#0b1c36] shadow flex items-center justify-between transition-transform active:translate-y-0.5"
-          >
-            <span className="flex items-center gap-2.5">
-              <Wallet className="w-4 h-4 stroke-[2.5]" />
-              {connection.isConnected && connection.account
-                ? `Continue (${connection.account.address.slice(0, 6)}...${connection.account.address.slice(-4)})`
-                : 'Connect Sui Wallet'}
-            </span>
-            <SuiDropletIcon className="w-4 h-5" />
-          </button>
-
-          <div className="flex items-center gap-3 my-0.5">
+          <div className="flex items-center gap-3">
             <div className="flex-1 h-px bg-sky-400/30" />
             <span className="text-[11px] font-extrabold text-sky-300/80 tracking-widest">OR</span>
             <div className="flex-1 h-px bg-sky-400/30" />
           </div>
 
-          {/* Play as Guest */}
+          {/* 2. Continue as Guest */}
           <button
             type="button"
+            disabled={pendingGoogle}
             onClick={() => {
               soundFx.click();
               onPlayAsGuest();
             }}
-            className="gold-cta w-full py-3 px-4 rounded-xl text-[#131d33] font-display font-bold text-base tracking-wide flex items-center justify-center gap-2"
+            className="gold-cta w-full py-3 px-4 rounded-xl text-[#131d33] font-display font-bold text-base tracking-wide flex items-center justify-center gap-2 disabled:opacity-70"
           >
             <UserCheck className="w-5 h-5 stroke-[2.5]" />
-            Play as Guest
+            Continue as Guest
           </button>
+
+          <p className="text-[11px] text-sky-200/75 text-center leading-snug -mt-1">
+            Guest progress is saved on this device only. Sign in with Google anytime to back up progress with your permanent Player ID.
+          </p>
 
           {statusNotice && (
             <div className="rounded-xl bg-amber-500/15 border border-amber-300/50 px-3 py-2 text-[11px] font-semibold text-amber-100 leading-snug flex flex-col gap-1.5">
               <span>{statusNotice}</span>
-              {needsSetupPrompt && (
+              {canRetryRedirect && onGoogleRedirectSignIn && (
                 <button
                   type="button"
-                  onClick={() => {
-                    soundFx.click();
-                    onOpenSetupDiagnostics();
-                  }}
+                  onClick={() => void handleGoogleRedirect()}
                   className="self-start text-[11px] font-extrabold text-cyan-300 hover:text-white underline underline-offset-2"
                 >
-                  Open zkLogin Setup Guide &amp; Copy Callback URL
+                  Try Redirect Sign-In
                 </button>
               )}
             </div>
           )}
 
-          <div className="flex items-center justify-between pt-1 border-t border-sky-400/20 text-[11px] text-sky-200/80">
+          <div className="flex items-center justify-center pt-2 border-t border-sky-400/20 text-[11px] text-sky-200/80">
             <span className="flex items-center gap-1.5 font-bold">
               <ShieldCheck className="w-3.5 h-3.5 text-cyan-300" />
-              Secure &amp; Powered by Sui zkLogin
+              Secure Sign-In &amp; Cloud Sync via Google
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.click();
-                onOpenSetupDiagnostics();
-              }}
-              className="flex items-center gap-1 text-cyan-300 hover:text-white font-bold underline underline-offset-2"
-            >
-              <Info className="w-3 h-3" />
-              {configStatus?.zkLogin.ready ? 'zkLogin Ready' : 'Setup Status'}
-            </button>
           </div>
         </div>
       </div>
@@ -274,13 +216,6 @@ export function LoginScreen({
         <ArrowLeft className="w-4 h-4" />
         Back
       </button>
-
-      {/* Real dApp Kit Wallet Connect Modal */}
-      <SuiWalletPickerModal
-        open={connectOpen}
-        onClose={() => setConnectOpen(false)}
-        onConnected={onWalletConnected}
-      />
     </div>
   );
 }
